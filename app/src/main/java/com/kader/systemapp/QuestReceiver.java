@@ -94,6 +94,17 @@ public class QuestReceiver extends BroadcastReceiver {
     public static final String ACTION_WATCHDOG = "com.kader.systemapp.ALARM_WATCHDOG";
     private static final int WATCHDOG_CODE = 900;
     private static final long WATCHDOG_INTERVAL_MS = 30 * 60 * 1000;
+    // v5.7.40 (boss 2026-12-05): every quest alarm gets a BACKUP alarm
+    // 2 minutes later (codes 1000+i). Sat 2026-12-05 the 5:00 Subhi
+    // alarm never rang but the 5:30 one did — the primary was lost
+    // (process killed before the loop could ring, leaving only the
+    // silent notification). The backup re-rings the full alarm
+    // unless the primary provably rang (loop playing in this
+    // process, or the alarm notification already dismissed).
+    public static final String ACTION_QUEST_BACKUP = "com.kader.systemapp.QUEST_REMINDER_BACKUP";
+    private static final int BACKUP_CODE_BASE = 1000;
+    private static final long BACKUP_DELAY_MS = 2 * 60 * 1000;
+    private static final String KEY_SHOWN_PREFIX = "alarm_shown_";
 
     // {id, HH:MM, title} — same order/times as the web quests
     // v5.7.29 (boss 2026-11-19): the 23-quest daily routine replaces
@@ -135,7 +146,12 @@ public class QuestReceiver extends BroadcastReceiver {
         // v5.7.37: also re-enqueue the WorkManager re-arm — a reboot
         // can drop the periodic work, and boot is the earliest chance
         // to restore it without any app open.
-        if (Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction())) {
+        if (Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction())
+                || Intent.ACTION_TIME_CHANGED.equals(intent.getAction())
+                || Intent.ACTION_DATE_CHANGED.equals(intent.getAction())
+                || Intent.ACTION_TIMEZONE_CHANGED.equals(intent.getAction())) {
+            // v5.7.40: clock/date/timezone changes shift every alarm
+            // time — re-arm so no quest alarm keeps a stale trigger.
             scheduleAll(context);
             AlarmRearmWorker.enqueueRearmWork(context);
             return;
@@ -167,6 +183,30 @@ public class QuestReceiver extends BroadcastReceiver {
         // the looping sound. Nothing else to do (alarms stay armed).
         if (ACTION_STOP_ALARM.equals(intent.getAction())) {
             dismissAlarm();
+            return;
+        }
+        // v5.7.40: backup alarm (+2 min after the primary). Re-arm
+        // first (same as the primary path), then ring ONLY if the
+        // primary did not provably ring: stay silent when the quest
+        // was decided, the loop is playing in this process, or the
+        // alarm notification is already gone (he dismissed it).
+        // Otherwise the primary was lost — ring the full alarm now.
+        if (ACTION_QUEST_BACKUP.equals(intent.getAction())) {
+            scheduleAll(context);
+            String bid = intent.getStringExtra("quest_id");
+            String btitle = intent.getStringExtra("quest_title");
+            if (btitle == null) return;
+            if ("school".equals(bid)) {
+                int dow = Calendar.getInstance().get(Calendar.DAY_OF_WEEK);
+                if (dow == Calendar.SATURDAY || dow == Calendar.SUNDAY) return;
+            }
+            if (bid != null && wasDecidedToday(context, bid)) return;
+            if (loopStarted) return;
+            if (wasShownRecently(context, bid) && !alarmNotificationActive(context, bid)) return;
+            notifyQuest(context, bid == null ? "quest" : bid, btitle);
+            if ("english".equals(bid)) {
+                speakMotivation(context, goAsync(), bid);
+            }
             return;
         }
         String id = intent.getStringExtra("quest_id");
@@ -459,6 +499,35 @@ public class QuestReceiver extends BroadcastReceiver {
                     PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
             am.setAlarmClock(
                     new AlarmManager.AlarmClockInfo(cal.getTimeInMillis(), showApp), pi);
+            // v5.7.40: backup alarm 2 minutes after the primary — if
+            // the primary is lost (process killed before the loop
+            // rings), the backup rings the full alarm instead. Same
+            // arm-first rule: FLAG_UPDATE_CURRENT overwrites in place.
+            // CRITICAL: when scheduleAll runs AT the primary's fire
+            // time (onReceive re-arms first), cal above has already
+            // rolled to tomorrow — arming the backup from cal would
+            // overwrite TODAY's pending backup with tomorrow's and
+            // today's backup would never fire. So when today's
+            // occurrence just passed (within the backup window), the
+            // backup stays anchored to TODAY's occurrence + 2 min.
+            Calendar todayCal = Calendar.getInstance();
+            todayCal.set(Calendar.HOUR_OF_DAY, hour);
+            todayCal.set(Calendar.MINUTE, minute);
+            todayCal.set(Calendar.SECOND, 0);
+            todayCal.set(Calendar.MILLISECOND, 0);
+            long sinceToday = System.currentTimeMillis() - todayCal.getTimeInMillis();
+            long backupBase = (isAllowedOn(todayCal, q[0])
+                    && sinceToday >= 0 && sinceToday <= BACKUP_DELAY_MS)
+                    ? todayCal.getTimeInMillis()
+                    : cal.getTimeInMillis();
+            Intent backup = new Intent(context, QuestReceiver.class);
+            backup.setAction(ACTION_QUEST_BACKUP);
+            backup.putExtra("quest_id", q[0]);
+            backup.putExtra("quest_title", title);
+            PendingIntent backupPi = PendingIntent.getBroadcast(context, BACKUP_CODE_BASE + i, backup,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            am.setAlarmClock(
+                    new AlarmManager.AlarmClockInfo(backupBase + BACKUP_DELAY_MS, showApp), backupPi);
         }
         // v5.7.33: the PUBG stop alarms are DELETED — Part 1 (code 200,
         // 18:00, deleted with this version) and Part 2 (code 201, 18:55,
@@ -490,6 +559,18 @@ public class QuestReceiver extends BroadcastReceiver {
         for (int code = 100 + QUESTS.length; code < 100 + 32; code++) {
             Intent old = new Intent(context, QuestReceiver.class);
             old.setAction(ACTION_QUEST);
+            PendingIntent oldPi = PendingIntent.getBroadcast(context, code, old,
+                    PendingIntent.FLAG_NO_CREATE | PendingIntent.FLAG_IMMUTABLE);
+            if (oldPi != null) {
+                am.cancel(oldPi);
+                oldPi.cancel();
+            }
+        }
+        // v5.7.40: same stale sweep for backup codes, so a removed
+        // quest's backup can never ring with an old title.
+        for (int code = BACKUP_CODE_BASE + QUESTS.length; code < BACKUP_CODE_BASE + 32; code++) {
+            Intent old = new Intent(context, QuestReceiver.class);
+            old.setAction(ACTION_QUEST_BACKUP);
             PendingIntent oldPi = PendingIntent.getBroadcast(context, code, old,
                     PendingIntent.FLAG_NO_CREATE | PendingIntent.FLAG_IMMUTABLE);
             if (oldPi != null) {
@@ -715,7 +796,47 @@ public class QuestReceiver extends BroadcastReceiver {
             if (nm == null) return;
             nm.cancel(tag, 1);
             nm.notify(tag, 1, buildQuestNotification(context, tag, title, currentChannelId(context)));
+            // v5.7.40: the fallback rang — stamp it so the +2 min
+            // backup stays silent.
+            stampAlarmShown(context, tag);
         } catch (Exception ignored) {}
+    }
+
+    // v5.7.40: record that this quest's alarm actually rang (loop
+    // playing or fallback posted), so the +2 min backup can tell a
+    // rung alarm from a lost one.
+    private static void stampAlarmShown(Context context, String questId) {
+        if (questId == null) return;
+        try {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    .edit().putLong(KEY_SHOWN_PREFIX + questId, System.currentTimeMillis()).apply();
+        } catch (Exception ignored) {}
+    }
+
+    private static boolean wasShownRecently(Context context, String questId) {
+        if (questId == null) return false;
+        try {
+            long ms = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    .getLong(KEY_SHOWN_PREFIX + questId, 0);
+            return ms > 0 && System.currentTimeMillis() - ms < 10 * 60 * 1000;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    // v5.7.40: is this quest's alarm notification still on screen?
+    // (Posted with tag=questId, id=1.) Gone = he dismissed it.
+    private static boolean alarmNotificationActive(Context context, String questId) {
+        if (questId == null) return false;
+        try {
+            NotificationManager nm =
+                    (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return false;
+            for (android.service.notification.StatusBarNotification sbn : nm.getActiveNotifications()) {
+                if (sbn.getId() == 1 && questId.equals(sbn.getTag())) return true;
+            }
+        } catch (Exception ignored) {}
+        return false;
     }
 
     // v5.7.12: one-shot System ding (assets/system-ding.mp3 — the real
@@ -783,6 +904,9 @@ public class QuestReceiver extends BroadcastReceiver {
                     try {
                         p.start();
                         loopStarted = true;
+                        // v5.7.40: the loop is ringing — stamp it so
+                        // the +2 min backup stays silent.
+                        stampAlarmShown(context, tag);
                     } catch (Exception ignored) {}
                     releaseAlarmWakeLock();
                 }
@@ -943,6 +1067,16 @@ public class QuestReceiver extends BroadcastReceiver {
                 am.cancel(pi);
                 pi.cancel();
             }
+            // v5.7.40: cancel the backup too (the backup also checks
+            // wasDecidedToday, but cancelling shrinks the window).
+            Intent backup = new Intent(context, QuestReceiver.class);
+            backup.setAction(ACTION_QUEST_BACKUP);
+            PendingIntent backupPi = PendingIntent.getBroadcast(context, BACKUP_CODE_BASE + idx, backup,
+                    PendingIntent.FLAG_NO_CREATE | PendingIntent.FLAG_IMMUTABLE);
+            if (backupPi != null) {
+                am.cancel(backupPi);
+                backupPi.cancel();
+            }
         } catch (Exception ignored) {}
     }
 
@@ -1030,10 +1164,10 @@ public class QuestReceiver extends BroadcastReceiver {
     }
 
     /** One line for the §6 alarm box: "Alarms armed ✓ · next alarm
-     * 1:35 PM · re-armed 6:42 PM". */
+     * 1:35 PM · re-armed 6:42 PM · backup on". */
     public static String alarmStatusLine(Context context) {
         return "Alarms armed ✓ · next alarm " + nextAlarmLabel()
-                + " · re-armed " + lastRearmLabel(context);
+                + " · re-armed " + lastRearmLabel(context) + " · backup on";
     }
 
     // Save the picked sound and rebuild the channel with it — a
