@@ -103,7 +103,13 @@ public class QuestReceiver extends BroadcastReceiver {
     // process, or the alarm notification already dismissed).
     public static final String ACTION_QUEST_BACKUP = "com.kader.systemapp.QUEST_REMINDER_BACKUP";
     private static final int BACKUP_CODE_BASE = 1000;
-    private static final long BACKUP_DELAY_MS = 2 * 60 * 1000;
+    // v5.7.43 (boss 2026-12-08: "ALL backups at the exact time,
+    // none late"): both backups now fire at the quest minute
+    // itself (delay 0), alongside the primary and the twin. The
+    // receiver checks (decided / loop playing / dismissed / ring
+    // started within 90 s) keep every extra copy silent when the
+    // primary rings normally.
+    private static final long BACKUP_DELAY_MS = 0;
     private static final String KEY_SHOWN_PREFIX = "alarm_shown_";
     // v5.7.41 (boss, 2026-12-08 — the 6:45 Shower/Breakfast alarm
     // never rang): the backup's old silence rule inferred "he
@@ -117,7 +123,7 @@ public class QuestReceiver extends BroadcastReceiver {
     // >2 min late used to overwrite today's backup with tomorrow's),
     // and an alarm-volume guard so a ring is never silent.
     private static final int BACKUP2_CODE_BASE = 2000;
-    private static final long BACKUP2_DELAY_MS = 7 * 60 * 1000;
+    private static final long BACKUP2_DELAY_MS = 0;
     // v5.7.42 (boss 2026-12-08: "make it ring at its own time"):
     // a TWIN alarm at the EXACT quest time, alongside the primary.
     // If the primary's delivery is lost, the twin rings at the same
