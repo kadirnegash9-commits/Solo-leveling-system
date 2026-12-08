@@ -633,7 +633,7 @@ public class QuestAlarmActivity extends Activity {
         public void dismissLevelUpBoard() {
             runOnUiThread(new Runnable() {
                 @Override public void run() {
-                    QuestReceiver.dismissAlarm(this);
+                    QuestReceiver.dismissAlarm(QuestAlarmActivity.this);
                     finish();
                 }
             });

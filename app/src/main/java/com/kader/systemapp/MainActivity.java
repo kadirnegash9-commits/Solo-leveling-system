@@ -517,7 +517,7 @@ public class MainActivity extends Activity {
         // tapping a quest dismisses the alarm, so the looping sound stops.
         @JavascriptInterface
         public void stopAlarmSound() {
-            QuestReceiver.dismissAlarm(this);
+            QuestReceiver.dismissAlarm(MainActivity.this);
         }
 
         // v5.7.30 (boss, 2026-11-20): the web app calls this when a
