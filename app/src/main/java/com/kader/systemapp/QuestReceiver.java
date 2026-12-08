@@ -118,6 +118,15 @@ public class QuestReceiver extends BroadcastReceiver {
     // and an alarm-volume guard so a ring is never silent.
     private static final int BACKUP2_CODE_BASE = 2000;
     private static final long BACKUP2_DELAY_MS = 7 * 60 * 1000;
+    // v5.7.42 (boss 2026-12-08: "make it ring at its own time"):
+    // a TWIN alarm at the EXACT quest time, alongside the primary.
+    // If the primary's delivery is lost, the twin rings at the same
+    // minute instead of waiting for the +2 min backup. The twin
+    // uses the backup receiver path (decided / loop-playing /
+    // dismissed / ring-just-started checks), so when the primary
+    // rings normally the twin stays silent. The +2/+7 backups
+    // remain as later safety nets.
+    private static final int TWIN_CODE_BASE = 3000;
     private static final long ANCHOR_WINDOW_MS = 10 * 60 * 1000;
     private static final String KEY_DISMISSED_PREFIX = "alarm_dismissed_";
     private static final String KEY_RINGING_QUEST = "ringing_quest_id";
@@ -223,6 +232,13 @@ public class QuestReceiver extends BroadcastReceiver {
             if (bid != null && wasDecidedToday(context, bid)) return;
             if (isLoopPlaying()) return;
             if (wasDismissedAfterShown(context, bid)) return;
+            // v5.7.42: the exact-time twin fires in the same minute
+            // as the primary — if this quest's ring started within
+            // the last 90 s, the primary (or twin) already rang and
+            // the loop may still be starting up. Stay silent. The
+            // +2 min backup fires after this window, so it is not
+            // affected.
+            if (ringStartedRecently(context, bid)) return;
             notifyQuest(context, bid == null ? "quest" : bid, btitle);
             if ("english".equals(bid)) {
                 speakMotivation(context, goAsync(), bid);
@@ -563,6 +579,17 @@ public class QuestReceiver extends BroadcastReceiver {
             if (anchorToday && backup2When <= nowMs) backup2When = nowMs + 30_000;
             am.setAlarmClock(
                     new AlarmManager.AlarmClockInfo(backup2When, showApp), backup2Pi);
+            // v5.7.42: exact-time twin — same trigger minute as the
+            // primary, backup receiver path. Anchored like the
+            // backups: inside today's window a past twin time arms
+            // 10 s out so it re-checks immediately (the receiver
+            // stays silent if the primary already rang).
+            PendingIntent twinPi = PendingIntent.getBroadcast(context, TWIN_CODE_BASE + i, backup,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            long twinWhen = backupBase;
+            if (anchorToday && twinWhen <= nowMs) twinWhen = nowMs + 10_000;
+            am.setAlarmClock(
+                    new AlarmManager.AlarmClockInfo(twinWhen, showApp), twinPi);
         }
         // v5.7.33: the PUBG stop alarms are DELETED — Part 1 (code 200,
         // 18:00, deleted with this version) and Part 2 (code 201, 18:55,
@@ -615,6 +642,17 @@ public class QuestReceiver extends BroadcastReceiver {
             }
         }
         for (int code = BACKUP2_CODE_BASE + QUESTS.length; code < BACKUP2_CODE_BASE + 32; code++) {
+            Intent old = new Intent(context, QuestReceiver.class);
+            old.setAction(ACTION_QUEST_BACKUP);
+            PendingIntent oldPi = PendingIntent.getBroadcast(context, code, old,
+                    PendingIntent.FLAG_NO_CREATE | PendingIntent.FLAG_IMMUTABLE);
+            if (oldPi != null) {
+                am.cancel(oldPi);
+                oldPi.cancel();
+            }
+        }
+        // v5.7.42: same stale sweep for the exact-time twin codes.
+        for (int code = TWIN_CODE_BASE + QUESTS.length; code < TWIN_CODE_BASE + 32; code++) {
             Intent old = new Intent(context, QuestReceiver.class);
             old.setAction(ACTION_QUEST_BACKUP);
             PendingIntent oldPi = PendingIntent.getBroadcast(context, code, old,
@@ -923,6 +961,21 @@ public class QuestReceiver extends BroadcastReceiver {
         }
     }
 
+    // v5.7.42: true when this quest's alarm ring started within
+    // the last 90 seconds (the shown stamp is written when the
+    // ring starts). Silences the exact-time twin when the primary
+    // already rang in the same minute.
+    private static boolean ringStartedRecently(Context context, String questId) {
+        if (questId == null) return false;
+        try {
+            SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+            long shown = prefs.getLong(KEY_SHOWN_PREFIX + questId, 0);
+            return shown > 0 && System.currentTimeMillis() - shown < 90 * 1000;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     // v5.7.41: if the alarm stream is muted, raise it so the ring
     // is audible. Never lowers a volume he set himself.
     private static void ensureAudibleAlarmVolume(Context context) {
@@ -1198,6 +1251,20 @@ public class QuestReceiver extends BroadcastReceiver {
             if (backupPi != null) {
                 am.cancel(backupPi);
                 backupPi.cancel();
+            }
+            // v5.7.42: cancel the +7 min backup and the exact-time
+            // twin too.
+            PendingIntent backup2Pi = PendingIntent.getBroadcast(context, BACKUP2_CODE_BASE + idx, backup,
+                    PendingIntent.FLAG_NO_CREATE | PendingIntent.FLAG_IMMUTABLE);
+            if (backup2Pi != null) {
+                am.cancel(backup2Pi);
+                backup2Pi.cancel();
+            }
+            PendingIntent twinPi = PendingIntent.getBroadcast(context, TWIN_CODE_BASE + idx, backup,
+                    PendingIntent.FLAG_NO_CREATE | PendingIntent.FLAG_IMMUTABLE);
+            if (twinPi != null) {
+                am.cancel(twinPi);
+                twinPi.cancel();
             }
         } catch (Exception ignored) {}
     }
