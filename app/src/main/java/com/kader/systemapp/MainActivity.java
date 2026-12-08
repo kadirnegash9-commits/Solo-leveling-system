@@ -359,7 +359,7 @@ public class MainActivity extends Activity {
     private void checkStopAlarm(Intent intent) {
         try {
             if (intent != null && intent.getBooleanExtra("stop_alarm_loop", false)) {
-                QuestReceiver.dismissAlarm();
+                QuestReceiver.dismissAlarm(this);
             }
         } catch (Exception ignored) {}
     }
@@ -517,7 +517,7 @@ public class MainActivity extends Activity {
         // tapping a quest dismisses the alarm, so the looping sound stops.
         @JavascriptInterface
         public void stopAlarmSound() {
-            QuestReceiver.dismissAlarm();
+            QuestReceiver.dismissAlarm(this);
         }
 
         // v5.7.30 (boss, 2026-11-20): the web app calls this when a

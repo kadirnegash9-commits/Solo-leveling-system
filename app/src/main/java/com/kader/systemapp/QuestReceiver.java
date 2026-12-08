@@ -105,6 +105,22 @@ public class QuestReceiver extends BroadcastReceiver {
     private static final int BACKUP_CODE_BASE = 1000;
     private static final long BACKUP_DELAY_MS = 2 * 60 * 1000;
     private static final String KEY_SHOWN_PREFIX = "alarm_shown_";
+    // v5.7.41 (boss, 2026-12-08 — the 6:45 Shower/Breakfast alarm
+    // never rang): the backup's old silence rule inferred "he
+    // dismissed it" from the notification being gone — a
+    // notification can also vanish without any dismissal (process
+    // kill, OEM cleanup), and then BOTH primary and backup stayed
+    // silent. The backup now trusts only explicit proof: quest
+    // decided today, loop audibly playing right now, or an explicit
+    // dismissal stamp newer than the ring stamp. Plus: a second
+    // backup at +7 min, a 10-min anchor window (a primary delivered
+    // >2 min late used to overwrite today's backup with tomorrow's),
+    // and an alarm-volume guard so a ring is never silent.
+    private static final int BACKUP2_CODE_BASE = 2000;
+    private static final long BACKUP2_DELAY_MS = 7 * 60 * 1000;
+    private static final long ANCHOR_WINDOW_MS = 10 * 60 * 1000;
+    private static final String KEY_DISMISSED_PREFIX = "alarm_dismissed_";
+    private static final String KEY_RINGING_QUEST = "ringing_quest_id";
 
     // {id, HH:MM, title} — same order/times as the web quests
     // v5.7.29 (boss 2026-11-19): the 23-quest daily routine replaces
@@ -182,7 +198,7 @@ public class QuestReceiver extends BroadcastReceiver {
         // Alarm notification swiped away: the alarm is dismissed — stop
         // the looping sound. Nothing else to do (alarms stay armed).
         if (ACTION_STOP_ALARM.equals(intent.getAction())) {
-            dismissAlarm();
+            dismissAlarm(context);
             return;
         }
         // v5.7.40: backup alarm (+2 min after the primary). Re-arm
@@ -191,6 +207,10 @@ public class QuestReceiver extends BroadcastReceiver {
         // was decided, the loop is playing in this process, or the
         // alarm notification is already gone (he dismissed it).
         // Otherwise the primary was lost — ring the full alarm now.
+        // v5.7.41: "notification gone" is no longer proof of
+        // dismissal — only an explicit dismissal stamp (tap, swipe,
+        // ACCEPT/DECLINE) newer than the ring stamp silences the
+        // backup. The +7 min second backup uses this same path.
         if (ACTION_QUEST_BACKUP.equals(intent.getAction())) {
             scheduleAll(context);
             String bid = intent.getStringExtra("quest_id");
@@ -201,8 +221,8 @@ public class QuestReceiver extends BroadcastReceiver {
                 if (dow == Calendar.SATURDAY || dow == Calendar.SUNDAY) return;
             }
             if (bid != null && wasDecidedToday(context, bid)) return;
-            if (loopStarted) return;
-            if (wasShownRecently(context, bid) && !alarmNotificationActive(context, bid)) return;
+            if (isLoopPlaying()) return;
+            if (wasDismissedAfterShown(context, bid)) return;
             notifyQuest(context, bid == null ? "quest" : bid, btitle);
             if ("english".equals(bid)) {
                 speakMotivation(context, goAsync(), bid);
@@ -510,24 +530,39 @@ public class QuestReceiver extends BroadcastReceiver {
             // today's backup would never fire. So when today's
             // occurrence just passed (within the backup window), the
             // backup stays anchored to TODAY's occurrence + 2 min.
+            // v5.7.41: the anchor window is 10 min, not 2 — a primary
+            // delivered more than 2 min late used to push today's
+            // backup to tomorrow. Inside the window, a backup whose
+            // time already passed is armed 15 s out so it fires now
+            // (the receiver still re-checks decided/dismissed/playing
+            // before ringing, so an app open after a handled alarm
+            // stays silent). A second backup at +7 min rides along.
             Calendar todayCal = Calendar.getInstance();
             todayCal.set(Calendar.HOUR_OF_DAY, hour);
             todayCal.set(Calendar.MINUTE, minute);
             todayCal.set(Calendar.SECOND, 0);
             todayCal.set(Calendar.MILLISECOND, 0);
-            long sinceToday = System.currentTimeMillis() - todayCal.getTimeInMillis();
-            long backupBase = (isAllowedOn(todayCal, q[0])
-                    && sinceToday >= 0 && sinceToday <= BACKUP_DELAY_MS)
-                    ? todayCal.getTimeInMillis()
-                    : cal.getTimeInMillis();
+            long nowMs = System.currentTimeMillis();
+            long sinceToday = nowMs - todayCal.getTimeInMillis();
+            boolean anchorToday = isAllowedOn(todayCal, q[0])
+                    && sinceToday >= 0 && sinceToday <= ANCHOR_WINDOW_MS;
+            long backupBase = anchorToday ? todayCal.getTimeInMillis() : cal.getTimeInMillis();
             Intent backup = new Intent(context, QuestReceiver.class);
             backup.setAction(ACTION_QUEST_BACKUP);
             backup.putExtra("quest_id", q[0]);
             backup.putExtra("quest_title", title);
             PendingIntent backupPi = PendingIntent.getBroadcast(context, BACKUP_CODE_BASE + i, backup,
                     PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            long backupWhen = backupBase + BACKUP_DELAY_MS;
+            if (anchorToday && backupWhen <= nowMs) backupWhen = nowMs + 15_000;
             am.setAlarmClock(
-                    new AlarmManager.AlarmClockInfo(backupBase + BACKUP_DELAY_MS, showApp), backupPi);
+                    new AlarmManager.AlarmClockInfo(backupWhen, showApp), backupPi);
+            PendingIntent backup2Pi = PendingIntent.getBroadcast(context, BACKUP2_CODE_BASE + i, backup,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            long backup2When = backupBase + BACKUP2_DELAY_MS;
+            if (anchorToday && backup2When <= nowMs) backup2When = nowMs + 30_000;
+            am.setAlarmClock(
+                    new AlarmManager.AlarmClockInfo(backup2When, showApp), backup2Pi);
         }
         // v5.7.33: the PUBG stop alarms are DELETED — Part 1 (code 200,
         // 18:00, deleted with this version) and Part 2 (code 201, 18:55,
@@ -568,7 +603,18 @@ public class QuestReceiver extends BroadcastReceiver {
         }
         // v5.7.40: same stale sweep for backup codes, so a removed
         // quest's backup can never ring with an old title.
+        // v5.7.41: sweep the +7 min second-backup codes too.
         for (int code = BACKUP_CODE_BASE + QUESTS.length; code < BACKUP_CODE_BASE + 32; code++) {
+            Intent old = new Intent(context, QuestReceiver.class);
+            old.setAction(ACTION_QUEST_BACKUP);
+            PendingIntent oldPi = PendingIntent.getBroadcast(context, code, old,
+                    PendingIntent.FLAG_NO_CREATE | PendingIntent.FLAG_IMMUTABLE);
+            if (oldPi != null) {
+                am.cancel(oldPi);
+                oldPi.cancel();
+            }
+        }
+        for (int code = BACKUP2_CODE_BASE + QUESTS.length; code < BACKUP2_CODE_BASE + 32; code++) {
             Intent old = new Intent(context, QuestReceiver.class);
             old.setAction(ACTION_QUEST_BACKUP);
             PendingIntent oldPi = PendingIntent.getBroadcast(context, code, old,
@@ -641,6 +687,18 @@ public class QuestReceiver extends BroadcastReceiver {
         if (nm == null) return;
         // A fresh alarm delivery: not dismissed, loop not started yet.
         alarmDismissed = false;
+        // v5.7.41: remember WHICH quest is ringing so an explicit
+        // dismissal (tap / swipe / ACCEPT / DECLINE) can be stamped
+        // against it — the backup trusts that stamp, not the
+        // notification's presence.
+        try {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    .edit().putString(KEY_RINGING_QUEST, tag).apply();
+        } catch (Exception ignored) {}
+        // v5.7.41: a ring at zero alarm volume is a silent skip —
+        // raise the alarm stream to an audible level first (a real
+        // clock alarm is never mute).
+        ensureAudibleAlarmVolume(context);
         // v5.7.20: pop the board up immediately, even when the phone is
         // unlocked — the notification below is the fallback.
         launchBoardDirectly(context, tag, title);
@@ -824,6 +882,63 @@ public class QuestReceiver extends BroadcastReceiver {
         }
     }
 
+    // v5.7.41: true only when the loop is audibly playing right now
+    // (the old loopStarted flag stayed true after a stop, which
+    // could silence a backup even when nothing was sounding).
+    private static boolean isLoopPlaying() {
+        try {
+            return loopPlayer != null && loopPlayer.isPlaying();
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    // v5.7.41: stamp an EXPLICIT dismissal (tap / swipe / ACCEPT /
+    // DECLINE) against the quest that is ringing. This stamp — not
+    // the notification vanishing — is what silences the backups.
+    private static void stampAlarmDismissed(Context context) {
+        if (context == null) return;
+        try {
+            SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+            String qid = prefs.getString(KEY_RINGING_QUEST, null);
+            if (qid == null) return;
+            prefs.edit().putLong(KEY_DISMISSED_PREFIX + qid, System.currentTimeMillis()).apply();
+        } catch (Exception ignored) {}
+    }
+
+    // v5.7.41: the backup stays silent only when he explicitly
+    // dismissed THIS ring (dismissal stamp at or after the ring
+    // stamp, within the last 15 minutes).
+    private static boolean wasDismissedAfterShown(Context context, String questId) {
+        if (questId == null) return false;
+        try {
+            SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+            long dismissed = prefs.getLong(KEY_DISMISSED_PREFIX + questId, 0);
+            if (dismissed <= 0) return false;
+            long shown = prefs.getLong(KEY_SHOWN_PREFIX + questId, 0);
+            return dismissed >= shown
+                    && System.currentTimeMillis() - dismissed < 15 * 60 * 1000;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    // v5.7.41: if the alarm stream is muted, raise it so the ring
+    // is audible. Never lowers a volume he set himself.
+    private static void ensureAudibleAlarmVolume(Context context) {
+        try {
+            android.media.AudioManager am = (android.media.AudioManager)
+                    context.getSystemService(Context.AUDIO_SERVICE);
+            if (am == null) return;
+            int max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_ALARM);
+            int cur = am.getStreamVolume(android.media.AudioManager.STREAM_ALARM);
+            int floor = Math.max(1, (int) Math.round(max * 0.6));
+            if (cur < floor) {
+                am.setStreamVolume(android.media.AudioManager.STREAM_ALARM, floor, 0);
+            }
+        } catch (Exception ignored) {}
+    }
+
     // v5.7.40: is this quest's alarm notification still on screen?
     // (Posted with tag=questId, id=1.) Gone = he dismissed it.
     private static boolean alarmNotificationActive(Context context, String questId) {
@@ -930,6 +1045,9 @@ public class QuestReceiver extends BroadcastReceiver {
     public static void stopAlarmLoop() {
         MediaPlayer mp = loopPlayer;
         loopPlayer = null;
+        // v5.7.41: reset the flag with the player — a stale "started"
+        // must never make a backup think sound is playing.
+        loopStarted = false;
         if (mp != null) {
             try { if (mp.isPlaying()) mp.stop(); } catch (Exception ignored) {}
             try { mp.release(); } catch (Exception ignored) {}
@@ -939,8 +1057,12 @@ public class QuestReceiver extends BroadcastReceiver {
     // The user dismissed the alarm (tap the notification, swipe it away,
     // or ACCEPT/DECLINE a quest): stop the sound and make sure the
     // fallback never rings afterwards.
-    public static void dismissAlarm() {
+    // v5.7.41: stamp the explicit dismissal so the +2/+7 min backups
+    // stay silent for the right reason (he handled it), while a
+    // notification that merely vanished no longer silences them.
+    public static void dismissAlarm(Context context) {
         alarmDismissed = true;
+        stampAlarmDismissed(context);
         stopAlarmLoop();
         releaseAlarmWakeLock();
     }
@@ -1163,11 +1285,33 @@ public class QuestReceiver extends BroadcastReceiver {
         }
     }
 
+    /** v5.7.41: when a quest alarm last actually rang, as
+     * "6:45 AM" — the newest ring stamp across all quests. A §6
+     * screenshot after a reported miss now shows whether the ring
+     * happened at all. */
+    public static String lastRingLabel(Context context) {
+        try {
+            SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+            long best = 0;
+            for (String[] q : QUESTS) {
+                long ms = prefs.getLong(KEY_SHOWN_PREFIX + q[0], 0);
+                if (ms > best) best = ms;
+            }
+            if (best <= 0) return "none yet";
+            Calendar c = Calendar.getInstance();
+            c.setTimeInMillis(best);
+            return fmt12Label(c);
+        } catch (Exception e) {
+            return "none yet";
+        }
+    }
+
     /** One line for the §6 alarm box: "Alarms armed ✓ · next alarm
-     * 1:35 PM · re-armed 6:42 PM · backup on". */
+     * 1:35 PM · re-armed 6:42 PM · last ring 6:45 AM · backup on". */
     public static String alarmStatusLine(Context context) {
         return "Alarms armed ✓ · next alarm " + nextAlarmLabel()
-                + " · re-armed " + lastRearmLabel(context) + " · backup on";
+                + " · re-armed " + lastRearmLabel(context)
+                + " · last ring " + lastRingLabel(context) + " · backup on";
     }
 
     // Save the picked sound and rebuild the channel with it — a

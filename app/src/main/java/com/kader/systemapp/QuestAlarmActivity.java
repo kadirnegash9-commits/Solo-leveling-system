@@ -633,7 +633,7 @@ public class QuestAlarmActivity extends Activity {
         public void dismissLevelUpBoard() {
             runOnUiThread(new Runnable() {
                 @Override public void run() {
-                    QuestReceiver.dismissAlarm();
+                    QuestReceiver.dismissAlarm(this);
                     finish();
                 }
             });
@@ -643,7 +643,7 @@ public class QuestAlarmActivity extends Activity {
     // v5.7.22: close the goal board window (see the bridge above).
     private void closeGoalBoardWindow(String mode) {
         if ("dismiss".equals(mode)) {
-            QuestReceiver.dismissAlarm();
+            QuestReceiver.dismissAlarm(this);
             try {
                 NotificationManager nm =
                         (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
@@ -672,11 +672,11 @@ public class QuestAlarmActivity extends Activity {
         // running) and close the window — the user is already in
         // MainActivity, so there is no quest decision to apply.
         if (messageMode) {
-            QuestReceiver.dismissAlarm();
+            QuestReceiver.dismissAlarm(this);
             finish();
             return;
         }
-        QuestReceiver.dismissAlarm();
+        QuestReceiver.dismissAlarm(this);
         try {
             NotificationManager nm =
                     (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
@@ -698,7 +698,7 @@ public class QuestAlarmActivity extends Activity {
         // v5.7.25: the level-up board has no decision at all — Back
         // just dismisses it (and stops any alarm loop, none expected).
         if (levelUpMode) {
-            QuestReceiver.dismissAlarm();
+            QuestReceiver.dismissAlarm(this);
             finish();
             return;
         }
