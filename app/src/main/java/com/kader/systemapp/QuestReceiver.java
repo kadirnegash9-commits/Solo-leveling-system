@@ -245,8 +245,8 @@ public class QuestReceiver extends BroadcastReceiver {
             // +2 min backup fires after this window, so it is not
             // affected.
             if (ringStartedRecently(context, bid)) return;
-            notifyQuest(context, bid == null ? "quest" : bid, btitle);
-            if ("english".equals(bid)) {
+            boolean rang = notifyQuest(context, bid == null ? "quest" : bid, btitle);
+            if (rang && "english".equals(bid)) {
                 speakMotivation(context, goAsync(), bid);
             }
             return;
@@ -273,11 +273,11 @@ public class QuestReceiver extends BroadcastReceiver {
         // ran, so the chain is intact and the skip only silences
         // today — tomorrow the item alarms again as normal.
         if (id != null && wasDecidedToday(context, id)) return;
-        notifyQuest(context, id == null ? "quest" : id, title);
+        boolean rang = notifyQuest(context, id == null ? "quest" : id, title);
         // English quest: speak a motivational phrase out loud (boss,
         // 2026-11-07). The Alarm Test button speaks too, so he can
         // hear the voice today instead of waiting for 16:20.
-        if ("english".equals(id) || "alarmtest".equals(id)) {
+        if (rang && ("english".equals(id) || "alarmtest".equals(id))) {
             speakMotivation(context, goAsync(), id);
         }
     }
@@ -724,11 +724,35 @@ public class QuestReceiver extends BroadcastReceiver {
         }
     }
 
-    public static void notifyQuest(Context context, String tag, String title) {
+    // v5.7.44 (boss 2026-12-08: "3 alarms come at once — if the
+    // original comes, all others cancel; if 1 backup comes, the
+    // others cancel"): exactly ONE copy rings. The first delivery
+    // to reach notifyQuest CLAIMS the ring synchronously (shown
+    // stamp committed to disk before any sound starts); every
+    // other copy in the same minute sees the claim and returns
+    // without ringing. If the claiming attempt died silently
+    // (no loop playing, no notification on screen), a later copy
+    // re-claims and rings — recovery, not duplication. Test
+    // alarms always ring. Returns true when this call rang.
+    public static boolean notifyQuest(Context context, String tag, String title) {
         ensureChannel(context);
         NotificationManager nm =
                 (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
-        if (nm == null) return;
+        if (nm == null) return false;
+        boolean isTest = "alarmtest".equals(tag) || "goaltest".equals(tag)
+                || "leveluptest".equals(tag);
+        if (!isTest) {
+            try {
+                SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+                long now = System.currentTimeMillis();
+                long shown = prefs.getLong(KEY_SHOWN_PREFIX + tag, 0);
+                if (shown > 0 && now - shown < 90_000
+                        && (isLoopPlaying() || alarmNotificationActive(context, tag))) {
+                    return false;
+                }
+                prefs.edit().putLong(KEY_SHOWN_PREFIX + tag, now).commit();
+            } catch (Exception ignored) {}
+        }
         // A fresh alarm delivery: not dismissed, loop not started yet.
         alarmDismissed = false;
         // v5.7.41: remember WHICH quest is ringing so an explicit
@@ -764,6 +788,7 @@ public class QuestReceiver extends BroadcastReceiver {
         // as the loop is playing (or the fallback fires), 60s max.
         acquireAlarmWakeLock(context);
         startAlarmLoop(context, tag, title);
+        return true;
     }
 
     // v5.7.29: quests that open the GOAL notification — the two real
