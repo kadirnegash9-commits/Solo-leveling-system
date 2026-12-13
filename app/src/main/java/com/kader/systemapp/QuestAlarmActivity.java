@@ -703,6 +703,15 @@ public class QuestAlarmActivity extends Activity {
         finish();
     }
 
+    // v5.7.45: a second quest alarm while a board is open must
+    // replace the board identity, never reuse the stale quest.
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        recreate();
+    }
+
     @Override
     public void onBackPressed() {
         // v5.7.25: the level-up board has no decision at all — Back

@@ -557,6 +557,10 @@ public class QuestReceiver extends BroadcastReceiver {
             }
             Intent intent = new Intent(context, QuestReceiver.class);
             intent.setAction(ACTION_QUEST);
+            // v5.7.45: quest-specific data URI — PendingIntent
+            // identity includes data, so no two quests' alarms can
+            // ever overwrite each other's extras.
+            intent.setData(Uri.parse("solo://quest/" + q[0] + "/primary"));
             intent.putExtra("quest_id", q[0]);
             String title = q[2];
             intent.putExtra("quest_title", title);
@@ -613,6 +617,7 @@ public class QuestReceiver extends BroadcastReceiver {
             long backupBase = anchorToday ? todayCal.getTimeInMillis() : cal.getTimeInMillis();
             Intent backup = new Intent(context, QuestReceiver.class);
             backup.setAction(ACTION_QUEST_BACKUP);
+            backup.setData(Uri.parse("solo://quest/" + q[0] + "/backup"));
             backup.putExtra("quest_id", q[0]);
             backup.putExtra("quest_title", title);
             backup.putExtra("scheduled_for", backupBase);
@@ -803,6 +808,15 @@ public class QuestReceiver extends BroadcastReceiver {
                 if (hasClaimToday(context, tag)) return false;
                 if (wasDismissedToday(context, tag)) return false;
                 if (scheduledFor > 0) {
+                    // Identity guard (boss 2026-12-13: workout/run
+                    // cross-wiring): the occurrence must be THIS
+                    // quest's own minute — a run copy stamped 05:30
+                    // or a workout copy stamped 06:00 never rings.
+                    Calendar occ = Calendar.getInstance();
+                    occ.setTimeInMillis(scheduledFor);
+                    String occTime = String.format(Locale.US, "%02d:%02d",
+                            occ.get(Calendar.HOUR_OF_DAY), occ.get(Calendar.MINUTE));
+                    if (!occTime.equals(questTimeFor(tag))) return false;
                     // Stale occurrence (another day) or a future
                     // occurrence delivered early: never ring it.
                     if (!isSameDay(scheduledFor, now)) return false;
@@ -901,6 +915,7 @@ public class QuestReceiver extends BroadcastReceiver {
         boolean goal = isGoalQuest(questId); // v5.7.29: goal quests open the 4-goal board
         Intent open = new Intent(context, QuestAlarmActivity.class);
         open.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        open.setData(Uri.parse("solo://quest/" + questId + "/board"));
         open.putExtra("quest_id", questId);
         open.putExtra("quest_title", title);
         open.putExtra("quest_time", questTimeFor(questId));
@@ -924,6 +939,7 @@ public class QuestReceiver extends BroadcastReceiver {
         // with an extra so MainActivity stops the looping sound.
         Intent tap = new Intent(context, MainActivity.class);
         tap.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        tap.setData(Uri.parse("solo://quest/" + questId + "/tap"));
         tap.putExtra("stop_alarm_loop", true);
         tap.putExtra("stop_quest_id", questId);
         if (goal) tap.putExtra("show_quest_info", true);
@@ -932,6 +948,7 @@ public class QuestReceiver extends BroadcastReceiver {
         // Swiping the notification away also dismisses the alarm.
         Intent stop = new Intent(context, QuestReceiver.class);
         stop.setAction(ACTION_STOP_ALARM);
+        stop.setData(Uri.parse("solo://quest/" + questId + "/stop"));
         stop.putExtra("quest_id", questId);
         PendingIntent deletePending = PendingIntent.getBroadcast(context, 700 + qIdx, stop,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
@@ -1038,6 +1055,20 @@ public class QuestReceiver extends BroadcastReceiver {
     // v5.7.41: true only when the loop is audibly playing right now
     // (the old loopStarted flag stayed true after a stop, which
     // could silence a backup even when nothing was sounding).
+    // v5.7.45: true only while THIS quest's loop is audibly
+    // playing — MainActivity banners nothing else (no stale
+    // workout banner while the run alarm rings, or after stop).
+    public static boolean isCurrentlyRinging(Context context, String questId) {
+        if (context == null || questId == null || !isLoopPlaying()) return false;
+        try {
+            String ringing = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    .getString(KEY_RINGING_QUEST, null);
+            return questId.equals(ringing);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     private static boolean isLoopPlaying() {
         try {
             return loopPlayer != null && loopPlayer.isPlaying();
@@ -1461,6 +1492,7 @@ public class QuestReceiver extends BroadcastReceiver {
             if (idx < 0) return;
             Intent intent = new Intent(context, QuestReceiver.class);
             intent.setAction(ACTION_QUEST);
+            intent.setData(Uri.parse("solo://quest/" + questId + "/primary"));
             PendingIntent pi = PendingIntent.getBroadcast(context, 100 + idx, intent,
                     PendingIntent.FLAG_NO_CREATE | PendingIntent.FLAG_IMMUTABLE);
             if (pi != null) {
@@ -1471,6 +1503,7 @@ public class QuestReceiver extends BroadcastReceiver {
             // wasDecidedToday, but cancelling shrinks the window).
             Intent backup = new Intent(context, QuestReceiver.class);
             backup.setAction(ACTION_QUEST_BACKUP);
+            backup.setData(Uri.parse("solo://quest/" + questId + "/backup"));
             PendingIntent backupPi = PendingIntent.getBroadcast(context, BACKUP_CODE_BASE + idx, backup,
                     PendingIntent.FLAG_NO_CREATE | PendingIntent.FLAG_IMMUTABLE);
             if (backupPi != null) {

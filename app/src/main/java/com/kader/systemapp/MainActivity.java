@@ -269,9 +269,11 @@ public class MainActivity extends Activity {
     // called when a quest alarm opens the app, never on a plain launch.
     private void showRingingQuest(final String id) {
         if (webView == null || id == null) return;
-        // v5.7.45: never banner a quest already decided today —
-        // a stale ringing intent must stay invisible.
+        // v5.7.45: banner ONLY the quest whose loop is playing
+        // right now, and never a decided quest — a stale ringing
+        // intent (workout banner at run time) stays invisible.
         if (QuestReceiver.wasDecidedToday(this, id)) return;
+        if (!QuestReceiver.isCurrentlyRinging(this, id)) return;
         final String safeId = id.replace("'", "");
         webView.post(new Runnable() {
             @Override
