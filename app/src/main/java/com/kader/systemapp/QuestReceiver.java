@@ -155,19 +155,20 @@ public class QuestReceiver extends BroadcastReceiver {
     // {id, HH:MM, title} — same order/times as the web quests
     // v5.7.29 (boss 2026-11-19): the 23-quest daily routine replaces
     // the 13-quest list. v5.7.32 (boss 2026-11-20): 7 quests deleted —
-    // 17 remain (16 + Sunday restshower, v5.7.45). Times match index.html BASE_QUESTS exactly.
+    // 16 remain. v5.7.46 (boss 2026-12-13): restshower Sun-Fri replaces
+    // the weekday breakfast quest — still 16. Times match index.html
+    // BASE_QUESTS exactly.
     public static final String[][] QUESTS = {
             {"subhi", "05:00", "Subhi Prayer"},
             {"workout", "05:30", "Morning Workout - Push-ups, Squats & Resistance Bands"},
             {"run", "06:00", "Outdoor Running"},
             {"bandworkout", "06:00", "Home Resistance Band Workout & Quran"},
             {"activerest", "05:30", "Active Rest & Light Stretching"},
-            // v5.7.45 (boss 2026-12-13): Sunday-only Rest and Take
-            // Shower at 06:45, right after Outdoor Running — Sunday
-            // had no shower quest (breakfast is Mon-Fri only). The
-            // weekday breakfast quest is untouched.
+            // v5.7.46 (boss 2026-12-13): Rest and Take Shower at
+            // 06:45 EVERY day Sun-Fri (never Saturday), replacing the
+            // weekday "Shower, Breakfast & Prep" (breakfast) quest —
+            // one 06:45 shower quest only. v5.7.45 had it Sunday-only.
             {"restshower", "06:45", "Rest and Take Shower"},
-            {"breakfast", "06:45", "Shower, Breakfast & Prep"},
             {"school", "07:30", "School"},
             {"zuhr", "12:35", "Zuhri Prayer"},
             {"deepstudy", "13:35", "Deep Study"},
@@ -480,7 +481,8 @@ public class QuestReceiver extends BroadcastReceiver {
     // - run (Outdoor Running): Sun/Tue/Thu
     // - bandworkout (Home Resistance Band + Quran): Mon/Wed/Fri
     // - activerest: Saturday only
-    // - breakfast / school: Mon-Fri (no Sat/Sun)
+    // - restshower: Sun-Fri (v5.7.46 — every day except Saturday)
+    // - school: Mon-Fri (no Sat/Sun)
     // - everything else: every day (Saturday filtered above)
     private static boolean isAllowedOn(Calendar cal, String id) {
         int dow = cal.get(Calendar.DAY_OF_WEEK);
@@ -501,9 +503,10 @@ public class QuestReceiver extends BroadcastReceiver {
                     || dow == Calendar.FRIDAY;
         }
         if ("restshower".equals(id)) {
-            return dow == Calendar.SUNDAY; // v5.7.45: Sunday only (Sat filtered above)
+            // v5.7.46: Sun-Fri (Saturday filtered by keep-list above)
+            return dow >= Calendar.SUNDAY && dow <= Calendar.FRIDAY;
         }
-        if ("breakfast".equals(id) || "school".equals(id)) {
+        if ("school".equals(id)) {
             return dow != Calendar.SUNDAY; // Mon-Fri (Sat handled above)
         }
         return true;
@@ -667,6 +670,52 @@ public class QuestReceiver extends BroadcastReceiver {
             am.cancel(staleStopPi201);
             staleStopPi201.cancel();
         }
+        // v5.7.46: the weekday breakfast quest is DELETED (replaced by
+        // restshower Sun-Fri). Cancel its already-armed copies so the
+        // old 06:45 "Shower, Breakfast & Prep" can never ring next to
+        // Rest and Take Shower. Breakfast was index 5 in v5.7.44
+        // (codes 105/1005/2005/3005, no data URI) and index 6 in
+        // v5.7.45 (codes 106/1006/2006/3006, solo://quest/breakfast
+        // URIs) — cancel both variants; PendingIntent identity
+        // includes the data URI, so restshower/school alarms sharing
+        // codes 105/106 are untouched. FLAG_NO_CREATE: no-op when
+        // absent. (notifyQuest also refuses unknown quest ids now,
+        // as a safety net if a stale copy still slips through.)
+        int[] staleBreakfastPrimary = {105, 106};
+        for (int code : staleBreakfastPrimary) {
+            for (int variant = 0; variant < 2; variant++) {
+                Intent old = new Intent(context, QuestReceiver.class);
+                old.setAction(ACTION_QUEST);
+                if (variant == 1) {
+                    old.setData(Uri.parse("solo://quest/breakfast/primary"));
+                }
+                PendingIntent oldPi = PendingIntent.getBroadcast(context, code, old,
+                        PendingIntent.FLAG_NO_CREATE | PendingIntent.FLAG_IMMUTABLE);
+                if (oldPi != null) {
+                    am.cancel(oldPi);
+                    oldPi.cancel();
+                }
+            }
+        }
+        int[] staleBreakfastBackup = {
+                BACKUP_CODE_BASE + 5, BACKUP_CODE_BASE + 6,
+                BACKUP2_CODE_BASE + 5, BACKUP2_CODE_BASE + 6,
+                TWIN_CODE_BASE + 5, TWIN_CODE_BASE + 6};
+        for (int code : staleBreakfastBackup) {
+            for (int variant = 0; variant < 2; variant++) {
+                Intent old = new Intent(context, QuestReceiver.class);
+                old.setAction(ACTION_QUEST_BACKUP);
+                if (variant == 1) {
+                    old.setData(Uri.parse("solo://quest/breakfast/backup"));
+                }
+                PendingIntent oldPi = PendingIntent.getBroadcast(context, code, old,
+                        PendingIntent.FLAG_NO_CREATE | PendingIntent.FLAG_IMMUTABLE);
+                if (oldPi != null) {
+                    am.cancel(oldPi);
+                    oldPi.cancel();
+                }
+            }
+        }
         // v5.7.16: NOW cancel stale codes only (100 + QUESTS.length ..
         // 131 — leftovers from longer lists, e.g. the v5.7.29-31
         // 23-quest codes 116-122). Codes 100..100+QUESTS.length-1
@@ -801,6 +850,10 @@ public class QuestReceiver extends BroadcastReceiver {
         if (nm == null) return false;
         boolean isTest = "alarmtest".equals(tag) || "goaltest".equals(tag)
                 || "leveluptest".equals(tag);
+        // v5.7.46: a stale alarm for a DELETED quest (e.g. breakfast,
+        // replaced by restshower Sun-Fri) must never ring — unknown
+        // ids are refused outright instead of skipping the gate below.
+        if (!isTest && !isQuestId(tag)) return false;
         if (!isTest && isQuestId(tag)) {
             synchronized (CLAIM_LOCK) {
                 long now = System.currentTimeMillis();

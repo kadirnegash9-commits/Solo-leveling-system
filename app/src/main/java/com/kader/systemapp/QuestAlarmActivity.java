@@ -229,7 +229,8 @@ public class QuestAlarmActivity extends Activity {
         if ("bandworkout".equals(questId)) return 2;
         if ("activerest".equals(questId)) return 2;
         if ("run".equals(questId)) return 3;
-        if ("breakfast".equals(questId)) return 4;
+        // v5.7.46: breakfast deleted (restshower Sun-Fri replaces it);
+        // restshower has no habit text — title-only board, as in v5.7.45.
         if ("school".equals(questId)) return 5;
         if ("zuhr".equals(questId)) return 6;
         if ("english".equals(questId)) return 7;

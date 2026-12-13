@@ -1308,6 +1308,9 @@ function showSystemToast(msg) {
    Active Rest only, phone away 9:30 PM, hard bedtime 10:00 PM).
    v5.7.32 (boss 2026-11-20): 7 quests DELETED completely (alarm + quest
    + display) — 16 quests remain; times of the other 16 unchanged.
+   v5.7.46 (boss 2026-12-13): "Rest and Take Shower" 06:45 every day
+   Sun-Fri (never Saturday), replacing the weekday "Shower, Breakfast
+   & Prep" quest — 16 quests remain, one 06:45 shower quest only.
    Days: no flag = every day; weekdaysOnly = Mon-Fri; days:"Sun,Tue,Thu"
    = those days only; saturdayOnly = Saturday only. Saturday shows only
    the 5 prayers + Active Rest (todayQuests keep-list below).
@@ -1319,8 +1322,7 @@ var BASE_QUESTS = [
   {id:"run", time:"06:00", end:"06:45", title:"Outdoor Running", desc:"Sun · Tue · Thu · 10km run", xp:10, cat:"str", label:"Strength", saitama:true, days:"Sun,Tue,Thu"},
   {id:"bandworkout", time:"06:00", end:"06:45", title:"Home Resistance Band Workout & Quran", desc:"Mon · Wed · Fri · resistance bands + Quran", xp:10, cat:"str", label:"Strength", days:"Mon,Wed,Fri"},
   {id:"activerest", time:"05:30", end:"06:30", title:"Active Rest & Light Stretching", desc:"Saturday only · light stretching", xp:5, cat:"str", label:"Strength", saturdayOnly:true},
-  {id:"restshower", time:"06:45", end:"07:30", title:"Rest and Take Shower", desc:"Sun · after Outdoor Running", xp:5, cat:"disc", label:"Discipline", days:"Sun"}, // v5.7.45 (boss 2026-12-13): Sunday-only shower quest — breakfast is Mon-Fri, so Sunday had none; Saturday keep-list excludes it
-  {id:"breakfast", time:"06:45", end:"07:30", title:"Shower, Breakfast & Prep", desc:"Leave for school by 7:30 AM sharp", xp:5, cat:"disc", label:"Discipline", weekdaysOnly:true},
+  {id:"restshower", time:"06:45", end:"07:30", title:"Rest and Take Shower", desc:"Sun–Fri · rest + shower", xp:5, cat:"disc", label:"Discipline", days:"Sun,Mon,Tue,Wed,Thu,Fri"}, // v5.7.46 (boss 2026-12-13): Rest and Take Shower EVERY day Sun-Fri at 06:45 — replaces the weekday "Shower, Breakfast & Prep" (breakfast) quest, deleted so there is never a second 06:45 shower quest; Saturday keep-list still excludes it (prayers + Active Rest only). v5.7.45 had it Sunday-only.
   {id:"school", time:"07:30", end:"12:30", title:"School", desc:"Grade 9 · Focus on lessons · no Sat/Sun", xp:5, cat:"int", label:"Mind", weekdaysOnly:true},
   {id:"zuhr", time:"12:35", end:"13:00", title:"Zuhri Prayer", desc:"Prayer on time", xp:5, cat:"faith", label:"Faith"},
   {id:"deepstudy", time:"13:35", end:"14:35", title:"Deep Study", desc:"Deep study — focus", xp:5, cat:"int", label:"Mind"},
