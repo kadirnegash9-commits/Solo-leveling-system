@@ -101,7 +101,11 @@ public class MainActivity extends Activity {
                 if (ringingQuestOnLoad != null) {
                     String id = ringingQuestOnLoad;
                     ringingQuestOnLoad = null;
-                    showRingingQuest(id);
+                    // v5.7.45: a decision intent never shows the
+                    // STOP ALARM banner — the quest is being decided,
+                    // not ringing. (A stale ringing intent for an
+                    // already Done quest showed the banner at 6:02.)
+                    if (questDecisionOnLoad == null) showRingingQuest(id);
                     // v5.7.12: ACCEPT/DECLINE tapped in the full-screen
                     // System window — apply the decision now.
                     if (questDecisionOnLoad != null) {
@@ -237,7 +241,9 @@ public class MainActivity extends Activity {
         // the ringing quest and show the STOP ALARM bar.
         if (intent != null && intent.getStringExtra("ringing_quest") != null) {
             String id = intent.getStringExtra("ringing_quest");
-            showRingingQuest(id);
+            if (intent.getStringExtra("quest_decision") == null) {
+                showRingingQuest(id);
+            }
             // v5.7.12: ACCEPT/DECLINE tapped in the full-screen System
             // window while the app was open — apply it right away.
             if (intent.getStringExtra("quest_decision") != null) {
@@ -263,6 +269,9 @@ public class MainActivity extends Activity {
     // called when a quest alarm opens the app, never on a plain launch.
     private void showRingingQuest(final String id) {
         if (webView == null || id == null) return;
+        // v5.7.45: never banner a quest already decided today —
+        // a stale ringing intent must stay invisible.
+        if (QuestReceiver.wasDecidedToday(this, id)) return;
         final String safeId = id.replace("'", "");
         webView.post(new Runnable() {
             @Override
@@ -359,7 +368,8 @@ public class MainActivity extends Activity {
     private void checkStopAlarm(Intent intent) {
         try {
             if (intent != null && intent.getBooleanExtra("stop_alarm_loop", false)) {
-                QuestReceiver.dismissAlarm(this);
+                QuestReceiver.dismissAlarm(this,
+                        intent.getStringExtra("stop_quest_id"));
             }
         } catch (Exception ignored) {}
     }

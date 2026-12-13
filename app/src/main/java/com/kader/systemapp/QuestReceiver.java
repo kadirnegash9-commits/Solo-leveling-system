@@ -136,17 +136,37 @@ public class QuestReceiver extends BroadcastReceiver {
     private static final long ANCHOR_WINDOW_MS = 10 * 60 * 1000;
     private static final String KEY_DISMISSED_PREFIX = "alarm_dismissed_";
     private static final String KEY_RINGING_QUEST = "ringing_quest_id";
+    // v5.7.45 (boss 2026-12-13): atomic one-ring claim, keyed by
+    // quest + DATE (alarm_claim_yyyy-MM-dd_<quest>). The first copy
+    // to reach notifyQuest commits this marker to disk BEFORE any
+    // sound/banner; every other copy for the same quest+date —
+    // primary, twin, backups, late/stale deliveries — sees the
+    // claim (or the decided/dismissed state) and stays silent.
+    // The old v5.7.44 claim was only a 90-second shown stamp that
+    // stopped silencing copies once the loop/notification was gone,
+    // and the primary path bypassed the dismissed check entirely.
+    private static final String KEY_CLAIM_PREFIX = "alarm_claim_";
+    private static final Object CLAIM_LOCK = new Object();
+    // Freshness guard: a copy delivered more than 2 minutes after
+    // its scheduled occurrence for an already handled quest
+    // (decided / claimed / dismissed) must never ring.
+    private static final long FRESHNESS_MS = 2 * 60 * 1000;
 
     // {id, HH:MM, title} — same order/times as the web quests
     // v5.7.29 (boss 2026-11-19): the 23-quest daily routine replaces
     // the 13-quest list. v5.7.32 (boss 2026-11-20): 7 quests deleted —
-    // 16 remain. Times match index.html BASE_QUESTS exactly.
+    // 17 remain (16 + Sunday restshower, v5.7.45). Times match index.html BASE_QUESTS exactly.
     public static final String[][] QUESTS = {
             {"subhi", "05:00", "Subhi Prayer"},
             {"workout", "05:30", "Morning Workout - Push-ups, Squats & Resistance Bands"},
             {"run", "06:00", "Outdoor Running"},
             {"bandworkout", "06:00", "Home Resistance Band Workout & Quran"},
             {"activerest", "05:30", "Active Rest & Light Stretching"},
+            // v5.7.45 (boss 2026-12-13): Sunday-only Rest and Take
+            // Shower at 06:45, right after Outdoor Running — Sunday
+            // had no shower quest (breakfast is Mon-Fri only). The
+            // weekday breakfast quest is untouched.
+            {"restshower", "06:45", "Rest and Take Shower"},
             {"breakfast", "06:45", "Shower, Breakfast & Prep"},
             {"school", "07:30", "School"},
             {"zuhr", "12:35", "Zuhri Prayer"},
@@ -213,7 +233,10 @@ public class QuestReceiver extends BroadcastReceiver {
         // Alarm notification swiped away: the alarm is dismissed — stop
         // the looping sound. Nothing else to do (alarms stay armed).
         if (ACTION_STOP_ALARM.equals(intent.getAction())) {
-            dismissAlarm(context);
+            // v5.7.45: the delete intent names its quest, so a swipe
+            // stamps THAT quest even if a newer quest overwrote the
+            // single ringing_quest_id in the meantime.
+            dismissAlarm(context, intent.getStringExtra("quest_id"));
             return;
         }
         // v5.7.40: backup alarm (+2 min after the primary). Re-arm
@@ -245,7 +268,8 @@ public class QuestReceiver extends BroadcastReceiver {
             // +2 min backup fires after this window, so it is not
             // affected.
             if (ringStartedRecently(context, bid)) return;
-            boolean rang = notifyQuest(context, bid == null ? "quest" : bid, btitle);
+            boolean rang = notifyQuest(context, bid == null ? "quest" : bid, btitle,
+                    intent.getLongExtra("scheduled_for", 0));
             if (rang && "english".equals(bid)) {
                 speakMotivation(context, goAsync(), bid);
             }
@@ -273,7 +297,8 @@ public class QuestReceiver extends BroadcastReceiver {
         // ran, so the chain is intact and the skip only silences
         // today — tomorrow the item alarms again as normal.
         if (id != null && wasDecidedToday(context, id)) return;
-        boolean rang = notifyQuest(context, id == null ? "quest" : id, title);
+        boolean rang = notifyQuest(context, id == null ? "quest" : id, title,
+                intent.getLongExtra("scheduled_for", 0));
         // English quest: speak a motivational phrase out loud (boss,
         // 2026-11-07). The Alarm Test button speaks too, so he can
         // hear the voice today instead of waiting for 16:20.
@@ -475,6 +500,9 @@ public class QuestReceiver extends BroadcastReceiver {
             return dow == Calendar.MONDAY || dow == Calendar.WEDNESDAY
                     || dow == Calendar.FRIDAY;
         }
+        if ("restshower".equals(id)) {
+            return dow == Calendar.SUNDAY; // v5.7.45: Sunday only (Sat filtered above)
+        }
         if ("breakfast".equals(id) || "school".equals(id)) {
             return dow != Calendar.SUNDAY; // Mon-Fri (Sat handled above)
         }
@@ -532,6 +560,10 @@ public class QuestReceiver extends BroadcastReceiver {
             intent.putExtra("quest_id", q[0]);
             String title = q[2];
             intent.putExtra("quest_title", title);
+            // v5.7.45: the occurrence this copy belongs to — the
+            // receiver's freshness guard uses it to silence stale
+            // deliveries for already handled quests.
+            intent.putExtra("scheduled_for", cal.getTimeInMillis());
             PendingIntent pi = PendingIntent.getBroadcast(context, 100 + i, intent,
                     PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
             // Real clock alarm: exact even in Doze, shows the alarm icon,
@@ -566,13 +598,24 @@ public class QuestReceiver extends BroadcastReceiver {
             todayCal.set(Calendar.MILLISECOND, 0);
             long nowMs = System.currentTimeMillis();
             long sinceToday = nowMs - todayCal.getTimeInMillis();
+            // v5.7.45: never re-anchor TODAY's copies for a quest
+            // that is already handled (decided / claimed / dismissed
+            // today). Every scheduleAll inside the 10-minute window
+            // used to arm fresh +10/+15/+30 s copies; for a handled
+            // quest those copies are pure duplicate risk, so its
+            // backups arm for the NEXT occurrence instead.
+            boolean handledToday = wasDecidedToday(context, q[0])
+                    || hasClaimToday(context, q[0])
+                    || wasDismissedToday(context, q[0]);
             boolean anchorToday = isAllowedOn(todayCal, q[0])
-                    && sinceToday >= 0 && sinceToday <= ANCHOR_WINDOW_MS;
+                    && sinceToday >= 0 && sinceToday <= ANCHOR_WINDOW_MS
+                    && !handledToday;
             long backupBase = anchorToday ? todayCal.getTimeInMillis() : cal.getTimeInMillis();
             Intent backup = new Intent(context, QuestReceiver.class);
             backup.setAction(ACTION_QUEST_BACKUP);
             backup.putExtra("quest_id", q[0]);
             backup.putExtra("quest_title", title);
+            backup.putExtra("scheduled_for", backupBase);
             PendingIntent backupPi = PendingIntent.getBroadcast(context, BACKUP_CODE_BASE + i, backup,
                     PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
             long backupWhen = backupBase + BACKUP_DELAY_MS;
@@ -735,23 +778,57 @@ public class QuestReceiver extends BroadcastReceiver {
     // re-claims and rings — recovery, not duplication. Test
     // alarms always ring. Returns true when this call rang.
     public static boolean notifyQuest(Context context, String tag, String title) {
+        return notifyQuest(context, tag, title, 0);
+    }
+
+    // v5.7.45: the single gate EVERY real quest ring passes through
+    // (primary, twin, both backups, late deliveries). Inside one
+    // synchronized block it checks decided + claim + dismissed +
+    // freshness, then commits the quest+date claim to disk BEFORE
+    // any sound or banner. Exactly one copy per quest per day can
+    // ever ring; a decided quest can never ring again that day,
+    // however late or stale the delivery is. Test alarms exempt.
+    public static boolean notifyQuest(Context context, String tag, String title,
+                                      long scheduledFor) {
         ensureChannel(context);
         NotificationManager nm =
                 (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm == null) return false;
         boolean isTest = "alarmtest".equals(tag) || "goaltest".equals(tag)
                 || "leveluptest".equals(tag);
-        if (!isTest) {
-            try {
-                SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        if (!isTest && isQuestId(tag)) {
+            synchronized (CLAIM_LOCK) {
                 long now = System.currentTimeMillis();
-                long shown = prefs.getLong(KEY_SHOWN_PREFIX + tag, 0);
-                if (shown > 0 && now - shown < 90_000
-                        && (isLoopPlaying() || alarmNotificationActive(context, tag))) {
+                if (wasDecidedToday(context, tag)) return false;
+                if (hasClaimToday(context, tag)) return false;
+                if (wasDismissedToday(context, tag)) return false;
+                if (scheduledFor > 0) {
+                    // Stale occurrence (another day) or a future
+                    // occurrence delivered early: never ring it.
+                    if (!isSameDay(scheduledFor, now)) return false;
+                    if (scheduledFor - now > FRESHNESS_MS) return false;
+                    // Freshness guard: >2 min late for an already
+                    // handled quest stays silent (the checks above
+                    // already cover it; kept explicit for clarity).
+                    if (now - scheduledFor > FRESHNESS_MS
+                            && (wasDecidedToday(context, tag)
+                                || hasClaimToday(context, tag)
+                                || wasDismissedToday(context, tag))) {
+                        return false;
+                    }
+                }
+                try {
+                    SharedPreferences prefs =
+                            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+                    boolean committed = prefs.edit()
+                            .putLong(claimKey(tag), now)
+                            .putLong(KEY_SHOWN_PREFIX + tag, now)
+                            .commit();
+                    if (!committed) return false;
+                } catch (Exception e) {
                     return false;
                 }
-                prefs.edit().putLong(KEY_SHOWN_PREFIX + tag, now).commit();
-            } catch (Exception ignored) {}
+            }
         }
         // A fresh alarm delivery: not dismissed, loop not started yet.
         alarmDismissed = false;
@@ -836,20 +913,27 @@ public class QuestReceiver extends BroadcastReceiver {
             open.putExtra("levelup_test", true);
             open.putExtra("deed", "You done your Goal");
         }
-        PendingIntent fullScreen = PendingIntent.getActivity(context, goal ? 6 : 5, open,
+        // v5.7.45: per-quest request codes. PendingIntent identity
+        // ignores extras, so the old shared codes (5/6, 1, 2) let
+        // one quest's notification overwrite another's intent —
+        // a workout notification could open the run board.
+        int qIdx = questIndex(questId);
+        PendingIntent fullScreen = PendingIntent.getActivity(context, 500 + qIdx, open,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         // Tapping the notification dismisses the alarm: same screen, but
         // with an extra so MainActivity stops the looping sound.
         Intent tap = new Intent(context, MainActivity.class);
         tap.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         tap.putExtra("stop_alarm_loop", true);
+        tap.putExtra("stop_quest_id", questId);
         if (goal) tap.putExtra("show_quest_info", true);
-        PendingIntent tapPending = PendingIntent.getActivity(context, 1, tap,
+        PendingIntent tapPending = PendingIntent.getActivity(context, 600 + qIdx, tap,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         // Swiping the notification away also dismisses the alarm.
         Intent stop = new Intent(context, QuestReceiver.class);
         stop.setAction(ACTION_STOP_ALARM);
-        PendingIntent deletePending = PendingIntent.getBroadcast(context, 2, stop,
+        stop.putExtra("quest_id", questId);
+        PendingIntent deletePending = PendingIntent.getBroadcast(context, 700 + qIdx, stop,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         Notification.Builder b;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -966,13 +1050,88 @@ public class QuestReceiver extends BroadcastReceiver {
     // DECLINE) against the quest that is ringing. This stamp — not
     // the notification vanishing — is what silences the backups.
     private static void stampAlarmDismissed(Context context) {
+        stampAlarmDismissed(context, null);
+    }
+
+    // v5.7.45: dismissal is committed synchronously and also claims
+    // the quest for today, so no later copy can re-ring after he
+    // stopped it. The quest id comes from the dismissing intent
+    // when known (notification swipe/tap, board), else the ringing
+    // quest. A dismissal never claims a quest whose time has not
+    // come yet today (a stale stop must not silence a future alarm).
+    private static void stampAlarmDismissed(Context context, String questId) {
         if (context == null) return;
         try {
             SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-            String qid = prefs.getString(KEY_RINGING_QUEST, null);
+            String qid = questId != null ? questId
+                    : prefs.getString(KEY_RINGING_QUEST, null);
             if (qid == null) return;
-            prefs.edit().putLong(KEY_DISMISSED_PREFIX + qid, System.currentTimeMillis()).apply();
+            long now = System.currentTimeMillis();
+            SharedPreferences.Editor ed =
+                    prefs.edit().putLong(KEY_DISMISSED_PREFIX + qid, now);
+            if (isQuestId(qid) && !hasClaimToday(context, qid)
+                    && questTimeTodayMs(qid) <= now + FRESHNESS_MS) {
+                ed.putLong(claimKey(qid), now);
+            }
+            ed.commit();
         } catch (Exception ignored) {}
+    }
+
+    // v5.7.45 helpers: date-keyed claim + same-day checks.
+    private static String claimKey(String questId) {
+        return KEY_CLAIM_PREFIX + todayKey() + "_" + questId;
+    }
+
+    public static boolean hasClaimToday(Context context, String questId) {
+        if (context == null || questId == null) return false;
+        try {
+            return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    .getLong(claimKey(questId), 0) > 0;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static boolean isSameDay(long a, long b) {
+        Calendar ca = Calendar.getInstance(); ca.setTimeInMillis(a);
+        Calendar cb = Calendar.getInstance(); cb.setTimeInMillis(b);
+        return ca.get(Calendar.YEAR) == cb.get(Calendar.YEAR)
+                && ca.get(Calendar.DAY_OF_YEAR) == cb.get(Calendar.DAY_OF_YEAR);
+    }
+
+    public static boolean wasDismissedToday(Context context, String questId) {
+        if (context == null || questId == null) return false;
+        try {
+            long dismissed = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    .getLong(KEY_DISMISSED_PREFIX + questId, 0);
+            return dismissed > 0 && isSameDay(dismissed, System.currentTimeMillis());
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static int questIndex(String questId) {
+        if (questId != null) {
+            for (int i = 0; i < QUESTS.length; i++) {
+                if (questId.equals(QUESTS[i][0])) return i;
+            }
+        }
+        return 31; // test/unknown ids share one slot, as before
+    }
+
+    private static long questTimeTodayMs(String questId) {
+        String t = questTimeFor(questId);
+        if (t == null || t.length() < 5) return Long.MAX_VALUE;
+        try {
+            Calendar cal = Calendar.getInstance();
+            cal.set(Calendar.HOUR_OF_DAY, Integer.parseInt(t.substring(0, 2)));
+            cal.set(Calendar.MINUTE, Integer.parseInt(t.substring(3, 5)));
+            cal.set(Calendar.SECOND, 0);
+            cal.set(Calendar.MILLISECOND, 0);
+            return cal.getTimeInMillis();
+        } catch (Exception e) {
+            return Long.MAX_VALUE;
+        }
     }
 
     // v5.7.41: the backup stays silent only when he explicitly
@@ -985,8 +1144,10 @@ public class QuestReceiver extends BroadcastReceiver {
             long dismissed = prefs.getLong(KEY_DISMISSED_PREFIX + questId, 0);
             if (dismissed <= 0) return false;
             long shown = prefs.getLong(KEY_SHOWN_PREFIX + questId, 0);
+            // v5.7.45: no 15-minute expiry — a dismissal today
+            // silences this quest's copies for the whole day.
             return dismissed >= shown
-                    && System.currentTimeMillis() - dismissed < 15 * 60 * 1000;
+                    && isSameDay(dismissed, System.currentTimeMillis());
         } catch (Exception e) {
             return false;
         }
@@ -1145,8 +1306,12 @@ public class QuestReceiver extends BroadcastReceiver {
     // stay silent for the right reason (he handled it), while a
     // notification that merely vanished no longer silences them.
     public static void dismissAlarm(Context context) {
+        dismissAlarm(context, null);
+    }
+
+    public static void dismissAlarm(Context context, String questId) {
         alarmDismissed = true;
-        stampAlarmDismissed(context);
+        stampAlarmDismissed(context, questId);
         stopAlarmLoop();
         releaseAlarmWakeLock();
     }
@@ -1184,7 +1349,7 @@ public class QuestReceiver extends BroadcastReceiver {
         }
     }
 
-    /** True when this id is one of the 16 alarm quests (the only ids
+    /** True when this id is one of the 17 alarm quests (the only ids
      * that can be recorded as decided — test ids, stop alarms and
      * message boards never are, so they always ring). */
     public static boolean isQuestId(String id) {
@@ -1221,12 +1386,22 @@ public class QuestReceiver extends BroadcastReceiver {
                 obj.put("date", today);
                 arr = new org.json.JSONArray();
             }
+            boolean present = false;
             for (int i = 0; i < arr.length(); i++) {
-                if (questId.equals(arr.optString(i))) return;
+                if (questId.equals(arr.optString(i))) present = true;
             }
-            arr.put(questId);
+            if (!present) arr.put(questId);
             obj.put("ids", arr);
-            prefs.edit().putString(KEY_DECISIONS, obj.toString()).apply();
+            // v5.7.45: commit (not apply) so the decision survives a
+            // process kill, and claim the quest for today in the
+            // same write — a decided quest can never ring again
+            // today, even if a stale copy is delivered later.
+            SharedPreferences.Editor ed = prefs.edit()
+                    .putString(KEY_DECISIONS, obj.toString());
+            if (prefs.getLong(claimKey(questId), 0) <= 0) {
+                ed.putLong(claimKey(questId), System.currentTimeMillis());
+            }
+            ed.commit();
         } catch (Exception ignored) {}
     }
 
@@ -1237,13 +1412,32 @@ public class QuestReceiver extends BroadcastReceiver {
         try {
             SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
             String raw = prefs.getString(KEY_DECISIONS, null);
-            if (raw == null) return false;
-            org.json.JSONObject obj = new org.json.JSONObject(raw);
-            if (!todayKey().equals(obj.optString("date", ""))) return false;
-            org.json.JSONArray arr = obj.optJSONArray("ids");
-            if (arr == null) return false;
-            for (int i = 0; i < arr.length(); i++) {
-                if (questId.equals(arr.optString(i))) return true;
+            if (raw != null) {
+                org.json.JSONObject obj = new org.json.JSONObject(raw);
+                if (todayKey().equals(obj.optString("date", ""))) {
+                    org.json.JSONArray arr = obj.optJSONArray("ids");
+                    if (arr != null) {
+                        for (int i = 0; i < arr.length(); i++) {
+                            if (questId.equals(arr.optString(i))) return true;
+                        }
+                    }
+                }
+            }
+            // v5.7.45: a goal quest completed on the goal board is
+            // decided the moment it is recorded as pending — the
+            // receiver must not ring it again while MainActivity
+            // has not consumed the pending decision yet.
+            String pending = prefs.getString("goal_pending_decisions", null);
+            if (pending != null) {
+                org.json.JSONObject po = new org.json.JSONObject(pending);
+                if (todayKey().equals(po.optString("date", ""))) {
+                    org.json.JSONArray pa = po.optJSONArray("quests");
+                    if (pa != null) {
+                        for (int i = 0; i < pa.length(); i++) {
+                            if (questId.equals(pa.optString(i))) return true;
+                        }
+                    }
+                }
             }
         } catch (Exception ignored) {}
         return false;

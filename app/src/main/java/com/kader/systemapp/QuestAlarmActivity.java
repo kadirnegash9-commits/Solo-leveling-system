@@ -599,6 +599,12 @@ public class QuestAlarmActivity extends Activity {
             if (testMode) return;
             if (!"workout".equals(qid) && !"run".equals(qid)) return;
             appendPendingGoal(GOAL_PENDING_DECISIONS, "quests", qid);
+            // v5.7.45: record the decision NOW (committed + claimed),
+            // not when MainActivity later consumes the pending
+            // entry — no alarm copy may ring a completed goal quest
+            // in between.
+            QuestReceiver.recordQuestDecision(QuestAlarmActivity.this, qid);
+            QuestReceiver.cancelQuestAlarm(QuestAlarmActivity.this, qid);
         }
 
         // v5.7.22: goal board — the pending toggles recorded so far,
@@ -643,7 +649,7 @@ public class QuestAlarmActivity extends Activity {
     // v5.7.22: close the goal board window (see the bridge above).
     private void closeGoalBoardWindow(String mode) {
         if ("dismiss".equals(mode)) {
-            QuestReceiver.dismissAlarm(this);
+            QuestReceiver.dismissAlarm(this, questId);
             try {
                 NotificationManager nm =
                         (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
@@ -676,7 +682,11 @@ public class QuestAlarmActivity extends Activity {
             finish();
             return;
         }
-        QuestReceiver.dismissAlarm(this);
+        // v5.7.45: record + claim the decision immediately, before
+        // MainActivity/JS applies it, so no copy can re-ring.
+        QuestReceiver.recordQuestDecision(this, questId);
+        QuestReceiver.cancelQuestAlarm(this, questId);
+        QuestReceiver.dismissAlarm(this, questId);
         try {
             NotificationManager nm =
                     (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);

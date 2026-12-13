@@ -1319,6 +1319,7 @@ var BASE_QUESTS = [
   {id:"run", time:"06:00", end:"06:45", title:"Outdoor Running", desc:"Sun · Tue · Thu · 10km run", xp:10, cat:"str", label:"Strength", saitama:true, days:"Sun,Tue,Thu"},
   {id:"bandworkout", time:"06:00", end:"06:45", title:"Home Resistance Band Workout & Quran", desc:"Mon · Wed · Fri · resistance bands + Quran", xp:10, cat:"str", label:"Strength", days:"Mon,Wed,Fri"},
   {id:"activerest", time:"05:30", end:"06:30", title:"Active Rest & Light Stretching", desc:"Saturday only · light stretching", xp:5, cat:"str", label:"Strength", saturdayOnly:true},
+  {id:"restshower", time:"06:45", end:"07:30", title:"Rest and Take Shower", desc:"Sun · after Outdoor Running", xp:5, cat:"disc", label:"Discipline", days:"Sun"}, // v5.7.45 (boss 2026-12-13): Sunday-only shower quest — breakfast is Mon-Fri, so Sunday had none; Saturday keep-list excludes it
   {id:"breakfast", time:"06:45", end:"07:30", title:"Shower, Breakfast & Prep", desc:"Leave for school by 7:30 AM sharp", xp:5, cat:"disc", label:"Discipline", weekdaysOnly:true},
   {id:"school", time:"07:30", end:"12:30", title:"School", desc:"Grade 9 · Focus on lessons · no Sat/Sun", xp:5, cat:"int", label:"Mind", weekdaysOnly:true},
   {id:"zuhr", time:"12:35", end:"13:00", title:"Zuhri Prayer", desc:"Prayer on time", xp:5, cat:"faith", label:"Faith"},
@@ -2453,7 +2454,12 @@ function decideQuest(id, act){
   quests.forEach(function(x){ if(x.id===id) q=x; });
   if(!q) return;
   ensureFreshDay();
-  if(state.questState[id]) return; // one tap only — ACCEPT/DECLINE is final for the day
+  if(state.questState[id]){ // one tap only — already decided today
+    // v5.7.45: still clear any stale STOP ALARM banner and make
+    // sure Java has the decision recorded + claimed.
+    stopAlarmBridge(); hideStopBar(); recordDecisionBridge(id);
+    return;
+  }
   stopAlarmBridge();
   hideStopBar();
   recordDecisionBridge(id); // v5.7.30: this item's alarm must not ring later today
@@ -2558,9 +2564,18 @@ function forgeNewQuest(){
   });
 })();
 
+/* v5.7.45 (boss 2026-12-13): atomic one-ring claim — the first
+   alarm copy commits a quest+date claim in Java before any sound;
+   decided/claimed/dismissed quests never ring or banner again
+   that day, however late a stale copy arrives. All copies still
+   fire at the exact quest minute. Plus Sunday-only "Rest and
+   Take Shower" 06:45 (restshower). */
 /* ---------- Ringing quest + STOP ALARM bar (v5.3) ---------- */
 function showRingingQuest(id){
   var bar=$("stopBar"); if(!bar) return;
+  // v5.7.45: never banner an already decided quest (stale intent).
+  ensureFreshDay();
+  if(state.questState[id]){ hideStopBar(); return; }
   var q=null; quests.forEach(function(x){ if(x.id===id) q=x; });
   $("stopQuestName").textContent = q ? ("⏰ Alarm ringing — "+q.title) : "⏰ Alarm ringing";
   bar.style.display="flex";
