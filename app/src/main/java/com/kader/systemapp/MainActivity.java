@@ -432,6 +432,34 @@ public class MainActivity extends Activity {
             });
         }
 
+        // v5.7.47: native mirror of the web save. Boss's save was
+        // wiped at v5.7.46 install time (Level 8 -> fresh Level 1);
+        // the signing key is stable and no code cleared storage, so
+        // the wipe was at install (uninstall/reinstall or HiOS
+        // clearing app data). The web app mirrors every saveGame()
+        // here and loadGame() falls back to this copy if WebView
+        // DOM storage is ever wiped. (An uninstall still wipes
+        // SharedPreferences too — updates must install OVER the
+        // old app, never uninstall first.)
+        @JavascriptInterface
+        public void saveMirror(String json) {
+            try {
+                SharedPreferences prefs = getSharedPreferences("solo_leveling_prefs", MODE_PRIVATE);
+                prefs.edit().putString("save_mirror_v4", json).apply();
+            } catch (Exception ignored) {}
+        }
+
+        @JavascriptInterface
+        public String loadMirror() {
+            try {
+                SharedPreferences prefs = getSharedPreferences("solo_leveling_prefs", MODE_PRIVATE);
+                String json = prefs.getString("save_mirror_v4", "");
+                return json == null ? "" : json;
+            } catch (Exception e) {
+                return "";
+            }
+        }
+
         @JavascriptInterface
         public boolean notificationsEnabled() {
             NotificationManager manager = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);

@@ -1311,6 +1311,11 @@ function showSystemToast(msg) {
    v5.7.46 (boss 2026-12-13): "Rest and Take Shower" 06:45 every day
    Sun-Fri (never Saturday), replacing the weekday "Shower, Breakfast
    & Prep" quest — 16 quests remain, one 06:45 shower quest only.
+   v5.7.47 (boss 2026-12-13): save was wiped at v5.7.46 install time
+   (Level 8/135 XP -> fresh Level 1). One-time restore of Level 8 +
+   135 XP on a fresh save only; save now mirrored to a backup key +
+   native SharedPreferences, and saveGame refuses to overwrite a
+   stored save holding far more progress.
    Days: no flag = every day; weekdaysOnly = Mon-Fri; days:"Sun,Tue,Thu"
    = those days only; saturdayOnly = Saturday only. Saturday shows only
    the 5 prayers + Active Rest (todayQuests keep-list below).
@@ -1498,8 +1503,41 @@ function todayKey(){
 }
 function saveGame(){
   try{
-    localStorage.setItem(SAVE_KEY, JSON.stringify({day:todayKey(), state:state, quests:quests, forgeCounter:forgeCounter}));
+    // v5.7.47: never overwrite a stored save that holds far more
+    // progress than the in-memory state (e.g. loadGame failed and
+    // state is fresh) — that is how a glitch becomes a wipe.
+    // Declines only shave a few XP, so a 200-XP gap is never legit.
+    try{
+      var prev = JSON.parse(localStorage.getItem(SAVE_KEY) || "null");
+      if(prev && prev.state && (prev.state.totalXp||0) > (state.totalXp||0) + 200) return;
+    }catch(e2){}
+    var json = JSON.stringify({day:todayKey(), state:state, quests:quests, forgeCounter:forgeCounter});
+    localStorage.setItem(SAVE_KEY, json);
+    // v5.7.47: second copy in localStorage + a native SharedPreferences
+    // mirror (AndroidBridge), so a WebView DOM-storage wipe can no
+    // longer take the save with it. loadGame picks the copy with the
+    // most totalXp. (An uninstall still wipes everything — install
+    // updates OVER the old app, never uninstall first.)
+    try{ localStorage.setItem(SAVE_KEY+"_bak", json); }catch(e3){}
+    try{ if(window.AndroidBridge && window.AndroidBridge.saveMirror) window.AndroidBridge.saveMirror(json); }catch(e4){}
   }catch(e){}
+}
+// v5.7.47: read every save copy we keep (primary, backup key, native
+// mirror) and return the one with the most progress (totalXp).
+function pickBestSave(){
+  var candidates = [];
+  try{ candidates.push(localStorage.getItem(SAVE_KEY)); }catch(e){}
+  try{ candidates.push(localStorage.getItem(SAVE_KEY+"_bak")); }catch(e){}
+  try{ if(window.AndroidBridge && window.AndroidBridge.loadMirror) candidates.push(window.AndroidBridge.loadMirror()); }catch(e){}
+  var best = null;
+  candidates.forEach(function(raw){
+    if(!raw) return;
+    try{
+      var d = JSON.parse(raw);
+      if(d && d.state && (!best || (d.state.totalXp||0) > (best.state.totalXp||0))) best = d;
+    }catch(e){}
+  });
+  return best;
 }
 // v5.7.25: the v5.7.0 "one-time migration" fixMistakenLevelV570() is
 // DELETED (function + both calls below). It ran on EVERY loadGame()
@@ -1519,6 +1557,33 @@ function restoreStolenLevelV5725(){
     state.level=2; return true;
   }
   return false;
+}
+// v5.7.47 (boss 2026-12-13): after installing v5.7.46 his save was
+// FRESH — Level 1, XP 0/200, Gold 0, base stats — though he was
+// Level 8 with 135 XP. Diagnosis: the signing key is the committed
+// fixed debug keystore (stable since Nov 7, decoded in build.gradle)
+// and nothing in v5.7.45/46 clears storage, so the wipe happened at
+// install time (uninstall/reinstall or HiOS clearing app data), not
+// in code. One-time restore, ONLY on a fresh save (Level 1, almost
+// no XP/Gold, nothing owned — a few quest taps on the fresh save
+// still count as fresh) and ONLY within a week of the incident, so
+// it can never overwrite real progress or fight a future deliberate
+// fresh start. Gold 200 is boss's own reported amount (2026-12-13);
+// equipment/AP are NOT invented and stay as-is.
+var RESTORE_V5747 = {level:8, xp:135, gold:200};
+function restoreLostProgressV5747(){
+  if(state.v5747Restored) return false;
+  if(todayKey() > "2026-12-20") return false;
+  var ownedCount = state.owned ? Object.keys(state.owned).length : 0;
+  var fresh = state.level===1 && (state.totalXp||0)<=100 && (state.gold||0)<=100 && ownedCount===0;
+  if(!fresh) return false;
+  state.level = RESTORE_V5747.level;
+  state.xp = RESTORE_V5747.xp;
+  state.totalXp = (RESTORE_V5747.level-1)*200 + RESTORE_V5747.xp; // flat 200 XP/level (v5.7.34)
+  if(RESTORE_V5747.gold !== null) state.gold = RESTORE_V5747.gold;
+  state.rewardLevel = 0; // no stale +5 AP box for restored levels
+  state.v5747Restored = true;
+  return true;
 }
 // v5.7.9: the v5.7.8 "antares" item (purple Shadow Fangs crop, 1000 Gold) is now
 // id "shadowfangs"; id "antares" is the new red Antares' Fangs (1500 Gold).
@@ -1552,10 +1617,11 @@ function ensureEquippedWeapon(){
 }
 function loadGame(){
   try{
-    var raw = localStorage.getItem(SAVE_KEY);
-    if(!raw) return;
-    var data = JSON.parse(raw);
-    if(!data || !data.state) return;
+    var data = pickBestSave(); // v5.7.47: primary / backup / native mirror, most progress wins
+    if(!data || !data.state){
+      if(restoreLostProgressV5747()) saveGame(); // v5.7.47: storage totally empty (reinstall) — restore boss's Level 8
+      return;
+    }
     if(data.day !== todayKey()){
       state.level=data.state.level||1; state.xp=data.state.xp||0; state.totalXp=data.state.totalXp||0;
       state.hp=hpMax(); state.streak=0; // v5.7.28: full HP = hpMax() (Tank +25)
@@ -1568,7 +1634,9 @@ function loadGame(){
       state.equippedWeapon=data.state.equippedWeapon||null; // v5.7.8: equipped weapon persists across days
       state.ownedOrder=data.state.ownedOrder||[]; ensureOwnedOrder(); ensureEquippedWeapon(); // v5.7.1 + v5.7.8: pre-v5.7.8 saves (auto-equip) keep highest-rank owned weapon equipped
       state.v48Healed=!!data.state.v48Healed;
+      state.v5747Restored=!!data.state.v5747Restored;
       restoreStolenLevelV5725(); // v5.7.25: give back the Level 2 the deleted v5.7.0 migration stole (no-op once level is 2)
+      restoreLostProgressV5747(); // v5.7.47: one-time Level 8 / 135 XP restore on a fresh save
       resetDailyState();
       quests = BASE_QUESTS.slice();
       var fc=0;
@@ -1578,7 +1646,7 @@ function loadGame(){
       return;
     }
     var s = data.state;
-    var keys = ["level","xp","totalXp","hp","doneCount","missedCount","dayXp","streak","bestStreak","forged","perfectDay","questState","questDay","v48Healed","catDone","statBonus","unlocked","bonusAP","rewardLevel","claimedRewards","goalToggle","goalDayXp","goalProgress","gold","owned","ownedOrder","equippedWeapon"];
+    var keys = ["level","xp","totalXp","hp","doneCount","missedCount","dayXp","streak","bestStreak","forged","perfectDay","questState","questDay","v48Healed","catDone","statBonus","unlocked","bonusAP","rewardLevel","claimedRewards","goalToggle","goalDayXp","goalProgress","gold","owned","ownedOrder","equippedWeapon","v5747Restored"];
     keys.forEach(function(k){ if(s[k] !== undefined) state[k] = s[k]; });
     ensureOwnedOrder(); ensureEquippedWeapon(); // v5.7.1: rebuild purchase order for pre-v5.7.1 saves; v5.7.8: pre-v5.7.8 saves keep highest-rank owned weapon equipped
     if(data.quests && data.quests.length){
@@ -1605,6 +1673,7 @@ function loadGame(){
     pruneStaleQuestState();
     if(data.forgeCounter) forgeCounter = data.forgeCounter;
     if(restoreStolenLevelV5725()) saveGame(); // v5.7.25: give back the Level 2 the deleted v5.7.0 migration stole (no-op once level is 2)
+    if(restoreLostProgressV5747()) saveGame(); // v5.7.47: one-time Level 8 / 135 XP restore on a fresh save
   }catch(e){}
 }
 loadGame();
