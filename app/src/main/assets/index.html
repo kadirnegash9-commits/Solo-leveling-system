@@ -1313,7 +1313,8 @@ function showSystemToast(msg) {
    & Prep" quest — 16 quests remain, one 06:45 shower quest only.
    v5.7.47 (boss 2026-12-13): save was wiped at v5.7.46 install time
    (Level 8/135 XP -> fresh Level 1). One-time restore of Level 8 +
-   135 XP on a fresh save only; save now mirrored to a backup key +
+   135 XP + 200 Gold + helmet/chestplate/gauntlets/boots on a fresh
+   save only; save now mirrored to a backup key +
    native SharedPreferences, and saveGame refuses to overwrite a
    stored save holding far more progress.
    Days: no flag = every day; weekdaysOnly = Mon-Fri; days:"Sun,Tue,Thu"
@@ -1568,9 +1569,13 @@ function restoreStolenLevelV5725(){
 // no XP/Gold, nothing owned — a few quest taps on the fresh save
 // still count as fresh) and ONLY within a week of the incident, so
 // it can never overwrite real progress or fight a future deliberate
-// fresh start. Gold 200 is boss's own reported amount (2026-12-13);
-// equipment/AP are NOT invented and stay as-is.
-var RESTORE_V5747 = {level:8, xp:135, gold:200};
+// fresh start. Gold 200 and the equipment are boss's own report
+// (2026-12-13): Crimson Knight's Helmet, High-Rank Knight's
+// Chestplate, High-Rank Knight's Gauntlets, Mid-Rank Assassin's
+// Boots. Clothes auto-equip (owned + ownedOrder = equipped, exactly
+// as buyItem records a purchase; item stat text is descriptive, no
+// statBonus is applied on buy). AP is NOT invented and stays as-is.
+var RESTORE_V5747 = {level:8, xp:135, gold:200, items:["helmet","chestplate","gauntlets","boots"]};
 function restoreLostProgressV5747(){
   if(state.v5747Restored) return false;
   if(todayKey() > "2026-12-20") return false;
@@ -1581,6 +1586,12 @@ function restoreLostProgressV5747(){
   state.xp = RESTORE_V5747.xp;
   state.totalXp = (RESTORE_V5747.level-1)*200 + RESTORE_V5747.xp; // flat 200 XP/level (v5.7.34)
   if(RESTORE_V5747.gold !== null) state.gold = RESTORE_V5747.gold;
+  if(!state.owned) state.owned = {};
+  if(!state.ownedOrder) state.ownedOrder = [];
+  (RESTORE_V5747.items||[]).forEach(function(id){
+    state.owned[id] = true; // clothes auto-equip: owned = equipped
+    if(state.ownedOrder.indexOf(id) === -1) state.ownedOrder.push(id);
+  });
   state.rewardLevel = 0; // no stale +5 AP box for restored levels
   state.v5747Restored = true;
   return true;
