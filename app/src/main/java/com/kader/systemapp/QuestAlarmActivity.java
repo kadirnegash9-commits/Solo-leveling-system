@@ -277,8 +277,10 @@ public class QuestAlarmActivity extends Activity {
         // v5.7.25: level-up mode opens the separate LEVEL-UP board, not
         // the goal board and not the task board.
         // v5.7.29: goal quests are now Morning Workout + Outdoor Running.
+        // v5.7.48: workout = Dips/Pull-Ups/Six Pack (task board);
+        // only the Sunday run opens the goal board.
         goalMode = !messageMode && !levelUpMode
-                && ("workout".equals(questId) || "run".equals(questId)
+                && ("run".equals(questId)
                 || "goaltest".equals(questId));
         // Show over the lock screen and turn the screen on, like a clock alarm.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {

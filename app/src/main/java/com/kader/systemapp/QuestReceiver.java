@@ -160,9 +160,9 @@ public class QuestReceiver extends BroadcastReceiver {
     // BASE_QUESTS exactly.
     public static final String[][] QUESTS = {
             {"subhi", "05:00", "Subhi Prayer"},
-            {"workout", "05:30", "Morning Workout - Push-ups, Squats & Resistance Bands"},
-            {"run", "06:00", "Outdoor Running"},
-            {"bandworkout", "06:00", "Home Resistance Band Workout & Quran"},
+            {"workout", "05:30", "Morning Workout - Dips, Pull-Ups & Six Pack"},
+            {"run", "06:00", "Outdoor Running - 2.5km"},
+            {"bandworkout", "06:00", "Quran"},
             {"activerest", "05:30", "Active Rest & Light Stretching"},
             // v5.7.46 (boss 2026-12-13): Rest and Take Shower at
             // 06:45 EVERY day Sun-Fri (never Saturday), replacing the
@@ -490,13 +490,12 @@ public class QuestReceiver extends BroadcastReceiver {
             return isSaturdayAllowed(id);
         }
         if ("activerest".equals(id)) return false; // Saturday only
-        if ("workout".equals(id)) {                // v5.7.38: Sun/Tue/Thu only
-            return dow == Calendar.SUNDAY || dow == Calendar.TUESDAY
-                    || dow == Calendar.THURSDAY;
+        if ("workout".equals(id)) {                // v5.7.48 (boss 2026-12-19): Dips+Pull-Ups+Six Pack Mon/Wed/Fri only
+            return dow == Calendar.MONDAY || dow == Calendar.WEDNESDAY
+                    || dow == Calendar.FRIDAY;
         }
-        if ("run".equals(id)) {
-            return dow == Calendar.SUNDAY || dow == Calendar.TUESDAY
-                    || dow == Calendar.THURSDAY;
+        if ("run".equals(id)) {                    // v5.7.48: Sunday 2.5km only; Tue/Thu rest
+            return dow == Calendar.SUNDAY;
         }
         if ("bandworkout".equals(id)) {
             return dow == Calendar.MONDAY || dow == Calendar.WEDNESDAY
@@ -870,6 +869,10 @@ public class QuestReceiver extends BroadcastReceiver {
                     String occTime = String.format(Locale.US, "%02d:%02d",
                             occ.get(Calendar.HOUR_OF_DAY), occ.get(Calendar.MINUTE));
                     if (!occTime.equals(questTimeFor(tag))) return false;
+                    // v5.7.48: day guard — a stale alarm armed under
+                    // the old routine (e.g. Tue/Thu workout/run) must
+                    // never ring on a day the quest no longer runs.
+                    if (!isAllowedOn(occ, tag)) return false;
                     // Stale occurrence (another day) or a future
                     // occurrence delivered early: never ring it.
                     if (!isSameDay(scheduledFor, now)) return false;
@@ -940,7 +943,9 @@ public class QuestReceiver extends BroadcastReceiver {
     // the 1-minute goal test ("goaltest"), which is a preview of the
     // same board.
     private static boolean isGoalQuest(String questId) {
-        return "workout".equals(questId) || "run".equals(questId)
+        // v5.7.48: workout is Dips/Pull-Ups/Six Pack now, not the
+        // push/sit/squat goal board — only the run opens it.
+        return "run".equals(questId)
                 || "goaltest".equals(questId);
     }
 
