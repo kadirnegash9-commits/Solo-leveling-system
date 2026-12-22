@@ -163,6 +163,8 @@ public class QuestReceiver extends BroadcastReceiver {
             {"workout", "05:30", "Morning Workout - Dips, Pull-Ups & Six Pack"},
             {"run", "06:00", "Outdoor Running - 2.5km"},
             {"bandworkout", "06:00", "Quran"},
+            {"restquran", "05:30", "Quran"},
+            {"reststudy", "06:00", "Study"},
             {"activerest", "05:30", "Active Rest & Light Stretching"},
             // v5.7.46 (boss 2026-12-13): Rest and Take Shower at
             // 06:45 EVERY day Sun-Fri (never Saturday), replacing the
@@ -500,6 +502,9 @@ public class QuestReceiver extends BroadcastReceiver {
         if ("bandworkout".equals(id)) {
             return dow == Calendar.MONDAY || dow == Calendar.WEDNESDAY
                     || dow == Calendar.FRIDAY;
+        }
+        if ("restquran".equals(id) || "reststudy".equals(id)) {
+            return dow == Calendar.TUESDAY || dow == Calendar.THURSDAY;
         }
         if ("restshower".equals(id)) {
             // v5.7.46: Sun-Fri (Saturday filtered by keep-list above)
