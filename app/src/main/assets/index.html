@@ -623,6 +623,11 @@
   .lr-row.claimed .lr-food { color: var(--gold); }
   .lr-row .lr-status { font-family: 'Orbitron', sans-serif; font-size: 10px; font-weight: 800; color: #ffffff; white-space: nowrap; }
   .lr-row.claimed .lr-status { color: var(--gold); }
+  /* Streak rewards (v5.7.52, boss 2026-12-26): standalone section,
+     same box/row style as 7. LEVEL REWARDS. */
+  .streak-title { text-align: center; font-family: 'Orbitron', sans-serif; font-size: 14px; font-weight: 800; color: var(--gold); margin-bottom: 4px; }
+  .streak-next { text-align: center; font-size: 13px; color: #cfeaff; margin-bottom: 8px; }
+  .streak-double { text-align: center; font-size: 12px; font-weight: 700; color: var(--gold); margin-top: 8px; }
   .forge-input-row {
     display: flex;
     gap: 5px;
@@ -1086,7 +1091,6 @@
       <div class="progress-bar-shell">
         <div class="progress-bar-fill" id="overallProgressBar"></div>
       </div>
-      <div id="streakBox" style="margin-top:8px"></div>
       <button class="btn-new-day" onclick="startNewDayAction()">Start a new day</button>
       <div id="rewardBox" style="display:none">
         <div class="rw-title">🎁 QUEST REWARD</div>
@@ -1096,6 +1100,14 @@
           <button class="btn-decline-routine" id="rwNo">NO</button>
         </div>
       </div>
+    </div>
+
+    <!-- STREAK REWARDS (v5.7.52, boss 2026-12-26): streak moved OUT of
+         5. DAILY PROGRESS into its own standalone section, styled like
+         7. LEVEL REWARDS. Logic/save unchanged. -->
+    <div class="inner-section-divider">◆ STREAK REWARDS ◆</div>
+    <div class="rewards-box">
+      <div id="streakBox"></div>
     </div>
 
     <!-- 6. LEVEL THEMES, QUEST FORGE & ALARM -->
@@ -1752,13 +1764,15 @@ function renderStreak(){
   var d = state.streakDays||0;
   var next = null;
   STREAK_REWARDS.forEach(function(r){ if(!next && d < r.days) next = r; });
-  var h = '<div class="rw-title">🔥 STREAK: ' + d + ' day' + (d===1?"":"s") + '</div>';
-  h += '<div class="rw-sub">' + (next ? ("Next reward: " + next.days + " days — " + esc(next.name) + " (" + (next.days-d) + " to go)") : "All streak rewards claimed!") + '</div>';
+  var h = '<div class="streak-title">🔥 STREAK: ' + d + ' day' + (d===1?"":"s") + '</div>';
+  h += '<div class="streak-next">' + (next ? ("Next reward: " + next.days + " days — " + esc(next.name) + " (" + (next.days-d) + " to go)") : "All streak rewards claimed!") + '</div>';
+  h += '<div class="rewards-list">';
   STREAK_REWARDS.forEach(function(r){
     var claimed = !!(state.claimedStreakRewards && state.claimedStreakRewards[r.days]);
-    h += '<div class="rw-sub">' + (claimed ? "✓ " : "🔒 ") + r.days + " days — " + esc(r.name) + (claimed ? " (claimed)" : "") + '</div>';
+    h += '<div class="lr-row ' + (claimed ? "claimed" : "locked") + '"><span class="lr-level">' + r.days + ' DAYS</span><span class="lr-food">' + esc(r.name) + '</span><span class="lr-status">' + (claimed ? "CLAIMED ✓" : "LOCKED 🔒") + '</span></div>';
   });
-  if(state.doubleXpNext) h += '<div class="rw-sub">⚡ Double XP on your next completed quest!</div>';
+  h += '</div>';
+  if(state.doubleXpNext) h += '<div class="streak-double">⚡ Double XP on your next completed quest!</div>';
   el.innerHTML = h;
 }
 function loadGame(){
