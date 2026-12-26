@@ -1086,6 +1086,7 @@
       <div class="progress-bar-shell">
         <div class="progress-bar-fill" id="overallProgressBar"></div>
       </div>
+      <div id="streakBox" style="margin-top:8px"></div>
       <button class="btn-new-day" onclick="startNewDayAction()">Start a new day</button>
       <div id="rewardBox" style="display:none">
         <div class="rw-title">🎁 QUEST REWARD</div>
@@ -1324,19 +1325,21 @@ function showSystemToast(msg) {
    Morning Workout (push/sit/squat) + Outdoor Running (km). */
 var BASE_QUESTS = [
   {id:"subhi", time:"05:00", end:"05:30", title:"Subhi Prayer", desc:"First prayer of the day, on time", xp:5, cat:"faith", label:"Faith"},
-  {id:"workout", time:"05:30", end:"06:00", title:"Morning Workout - Dips, Pull-Ups & Six Pack", desc:"Mon · Wed · Fri · dips + pull-ups + six pack", xp:10, cat:"str", label:"Strength", days:"Mon,Wed,Fri"}, // v5.7.48 (boss 2026-12-19, confirmed): morning training is now Dips + Pull-Ups + Six Pack Mon/Wed/Fri 05:30 (was Saitama Sun/Tue/Thu). Same quest id, so alarms/decisions carry over safely; saitama flag removed so it no longer opens the push/sit/squat goal board.
+  {id:"workout", time:"05:30", end:"06:00", title:"Saitama Daily Routine - Dips, Pull-Ups, Push-Ups, Squats & Six Pack", desc:"Mon · Wed · Fri · Saitama routine + six pack", xp:10, cat:"str", label:"Strength", days:"Mon,Wed,Fri"}, // v5.7.48 (boss 2026-12-19, confirmed): morning training is now Dips + Pull-Ups + Six Pack Mon/Wed/Fri 05:30 (was Saitama Sun/Tue/Thu). Same quest id, so alarms/decisions carry over safely; saitama flag removed so it no longer opens the push/sit/squat goal board.
+  {id:"saitama-sun", time:"05:30", end:"06:00", title:"Saitama Daily Routine", desc:"Sunday · Saitama routine before the run", xp:10, cat:"str", label:"Strength", days:"Sun"}, // v5.7.51 (boss 2026-12-26): Saitama also on running day, before the 06:00 run
   {id:"run", time:"06:00", end:"06:45", title:"Outdoor Running - 2.5km", desc:"Sunday · 2.5km run", xp:10, cat:"str", label:"Strength", saitama:true, days:"Sun"}, // v5.7.48 (boss 2026-12-19): Sunday only, 2.5km (was Sun/Tue/Thu 10km). Tue/Thu = rest, no morning training quest.
   {id:"bandworkout", time:"06:00", end:"06:45", title:"Quran", desc:"Mon · Wed · Fri · Quran reading", xp:10, cat:"faith", label:"Faith", days:"Mon,Wed,Fri"}, // v5.7.48 (boss 2026-12-19): morning is not resistance band anymore — band part removed, Quran part kept at the same 06:00 slot, same quest id.
+  {id:"dumbbell", time:"06:15", end:"07:00", title:"Dumbbell Training", desc:"Mon · Wed · Fri · dumbbell training", xp:10, cat:"str", label:"Strength", days:"Mon,Wed,Fri"}, // v5.7.51 (boss 2026-12-26): dumbbell 06:15-07:00 on workout days
   {id:"restquran", time:"05:30", end:"06:00", title:"Quran", desc:"Tue · Thu · Quran reading", xp:10, cat:"faith", label:"Faith", days:"Tue,Thu"}, // v5.7.50 (boss 2026-12-22): rest days Tue/Thu Quran 05:30 after Subhi
   {id:"reststudy", time:"06:00", end:"06:45", title:"Study", desc:"Tue · Thu · morning study", xp:5, cat:"int", label:"Mind", days:"Tue,Thu"}, // v5.7.50: rest days study 06:00
   {id:"activerest", time:"05:30", end:"06:30", title:"Active Rest & Light Stretching", desc:"Saturday only · light stretching", xp:5, cat:"str", label:"Strength", saturdayOnly:true},
   {id:"restshower", time:"06:45", end:"07:30", title:"Rest and Take Shower", desc:"Sun–Fri · rest + shower", xp:5, cat:"disc", label:"Discipline", days:"Sun,Mon,Tue,Wed,Thu,Fri"}, // v5.7.46 (boss 2026-12-13): Rest and Take Shower EVERY day Sun-Fri at 06:45 — replaces the weekday "Shower, Breakfast & Prep" (breakfast) quest, deleted so there is never a second 06:45 shower quest; Saturday keep-list still excludes it (prayers + Active Rest only). v5.7.45 had it Sunday-only.
-  {id:"school", time:"07:30", end:"12:30", title:"School", desc:"Grade 9 · Focus on lessons · no Sat/Sun", xp:5, cat:"int", label:"Mind", weekdaysOnly:true},
+  {id:"school", time:"07:20", end:"12:30", title:"School", desc:"Grade 9 · Focus on lessons · no Sat/Sun", xp:5, cat:"int", label:"Mind", weekdaysOnly:true},
   {id:"zuhr", time:"12:35", end:"13:00", title:"Zuhri Prayer", desc:"Prayer on time", xp:5, cat:"faith", label:"Faith"},
-  {id:"deepstudy", time:"13:35", end:"14:35", title:"Deep Study", desc:"Deep study — focus", xp:5, cat:"int", label:"Mind"},
-  {id:"notes", time:"14:35", end:"15:35", title:"Write My Notes", desc:"Write your notes", xp:5, cat:"int", label:"Mind"},
+  {id:"deepstudy", time:"14:00", end:"15:30", title:"School Study", desc:"School study", xp:5, cat:"int", label:"Mind", days:"Sun,Mon,Tue,Wed,Thu,Fri"}, // v5.7.51 (boss 2026-12-26): one School Study 14:00-15:30 Sun-Fri replaces Deep Study + Write My Notes (notes quest deleted); subjects shown dynamically (questDesc)
   {id:"asr", time:"15:35", end:"16:00", title:"Asri Prayer", desc:"Prayer on time", xp:5, cat:"faith", label:"Faith"},
-  {id:"english", time:"16:20", end:"16:30", title:"English Language Learning", desc:"10 minutes — words + grammar", xp:5, cat:"int", label:"Mind"},
+  {id:"english", time:"16:20", end:"17:00", title:"English Study - Vocabulary & Review", desc:"Vocabulary and review", xp:10, cat:"int", label:"Mind", days:"Sun,Mon,Tue,Wed,Thu,Fri"}, // v5.7.51 (boss 2026-12-26): English study 16:20-17:00
+  {id:"englishtalk", time:"17:00", end:"18:00", title:"English Pronunciation & Speaking", desc:"Pronunciation and speaking practice", xp:10, cat:"int", label:"Mind", days:"Sun,Mon,Tue,Wed,Thu,Fri"}, // v5.7.51 (boss 2026-12-26): English speaking 17:00-18:00; PUBG quest kept as-is
   {id:"pubg1", time:"17:00", end:"18:00", title:"PUBG Time - Part 1", desc:"PUBG — strict stop at 6:00 PM", xp:5, cat:"disc", label:"Discipline"},
   {id:"maghrib", time:"18:05", end:"18:25", title:"Maghrib Prayer", desc:"Prayer on time", xp:5, cat:"faith", label:"Faith"},
   {id:"isha", time:"19:10", end:"19:30", title:"Isha Prayer", desc:"Prayer on time", xp:5, cat:"faith", label:"Faith"},
@@ -1482,7 +1485,7 @@ function shopItemById(id){
   for(var i=0;i<all.length;i++) if(all[i].id===id) return all[i];
   return null;
 }
-function goldFor(q){ return Math.round((q.xp||0) * shadowGoldMult()); } // Gold mirrors XP: normal 5, gym/run 10 — v5.7.28: Iron (Lv 50) +20% Gold
+function goldFor(q){ return Math.round(streakTierXp(q) * shadowGoldMult()); } // v5.7.51: Gold mirrors tiered XP // Gold mirrors XP: normal 5, gym/run 10 — v5.7.28: Iron (Lv 50) +20% Gold
 
 /* ---------- State (saved on this device) ---------- */
 var state = {
@@ -1494,6 +1497,7 @@ var state = {
   unlocked:{}, claimedRewards:{},
   goalToggle:{push:false,sit:false,squat:false,run:false}, goalDayXp:0, // v5.6.6: §1 GOAL row toggles (±2 XP each, reset daily)
   goalProgress:{push:0,sit:0,squat:0,run:0}, // v5.7.27: Saitama counters — push/sit/squat 0-100 reps, run 0-10 km (reset daily)
+  streakDays:0, streakLastEval:"", claimedStreakRewards:{}, doubleXpNext:false, questXpAwarded:{}, // v5.7.51: day-streak system (old saves default safely in loadGame)
   gold:0, owned:{}, ownedOrder:[], equippedWeapon:null // v5.7.0: Gold balance + owned shop items (persist in soloLevelingSaveV4); v5.7.1: ownedOrder = purchase order (last-bought wins a shared slot, e.g. HANDS); v5.7.8: equippedWeapon = manually equipped weapon id (BUY -> EQUIP -> EQUIPPED)
 };
 var quests = BASE_QUESTS.slice();
@@ -1628,6 +1632,135 @@ function ensureEquippedWeapon(){
   ownedW.sort(function(a,b){ return a.rank-b.rank; }); // strongest (rank #1) first
   state.equippedWeapon = ownedW[0].id;
 }
+
+/* ---------- v5.7.51 (boss 2026-12-26): day-streak system ----------
+   A day counts only if EVERY base quest that day is completed;
+   missing any quest resets the streak to 0. Past days are evaluated
+   once (streakLastEval watermark, idempotent on reopen). Penalties:
+   undecided quest at day end -5 XP, prayer quest -10 XP; a DECLINED
+   quest was already penalized by applyMissed and is never charged
+   twice. The day after a miss, the first completed quest gives
+   double XP (once). Streak XP tiers (boss reconfirmed 2026-12-26):
+   5-XP quests 5 -> 7 (30d) -> 10 (60d) -> 12 (90d) -> 15 (100d);
+   10-XP quests 10 -> 12 -> 15 -> 17 -> 20. */
+var PRAYER_IDS = {subhi:1, zuhr:1, asr:1, maghrib:1, isha:1};
+var STREAK_REWARDS = [
+  {days:15, name:"Yogurt"},
+  {days:30, name:"Yogurt (200 birr)"},
+  {days:60, name:"Shoes"},
+  {days:90, name:"Trousers and Sweater"},
+  {days:100, name:"Go Out With Friends"}
+];
+var STUDY_SUBJECTS = {Sun:"Chemistry, Maths", Mon:"Physics, Biology", Tue:"English, Economics", Wed:"Geography, History", Thu:"Amharic, Afaan Oromoo", Fri:"Citizenship, HPE"};
+function questDesc(q){
+  if(q && q.id==="deepstudy"){
+    var subj = STUDY_SUBJECTS[eatNow().day];
+    if(subj) return "Today: " + subj;
+  }
+  return q ? q.desc : "";
+}
+function streakTierXp(q){
+  var base = q ? (q.xp||0) : 0;
+  var d = state.streakDays||0;
+  if(base===5)  return d>=100?15 : d>=90?12 : d>=60?10 : d>=30?7 : 5;
+  if(base===10) return d>=100?20 : d>=90?17 : d>=60?15 : d>=30?12 : 10;
+  return base;
+}
+function ensureStreakFields(){
+  if(state.streakDays===undefined || state.streakDays===null) state.streakDays=0;
+  if(!state.claimedStreakRewards) state.claimedStreakRewards={};
+  if(state.doubleXpNext===undefined) state.doubleXpNext=false;
+  if(!state.questXpAwarded) state.questXpAwarded={};
+  if(state.streakLastEval===undefined || state.streakLastEval===null) state.streakLastEval="";
+}
+function dayKeyOffset(key, delta){
+  var p = String(key).split("-");
+  var d = new Date(Date.UTC(parseInt(p[0],10), parseInt(p[1],10)-1, parseInt(p[2],10)+delta));
+  return d.getUTCFullYear()+"-"+pad(d.getUTCMonth()+1)+"-"+pad(d.getUTCDate());
+}
+function weekdayOfKey(key){
+  var p = String(key).split("-");
+  var d = new Date(Date.UTC(parseInt(p[0],10), parseInt(p[1],10)-1, parseInt(p[2],10)));
+  return ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"][d.getUTCDay()];
+}
+function baseQuestsForDay(day){
+  if(day==="Sat"){
+    var keep = {subhi:1, zuhr:1, asr:1, maghrib:1, isha:1, activerest:1};
+    return BASE_QUESTS.filter(function(q){ return !!keep[q.id]; });
+  }
+  var weekend = (day==="Sun");
+  return BASE_QUESTS.filter(function(q){
+    if(q.weekdaysOnly && weekend) return false;
+    if(q.saturdayOnly) return false;
+    if(q.days && q.days.split(",").indexOf(day)===-1) return false;
+    return true;
+  });
+}
+function claimStreakRewards(){
+  ensureStreakFields();
+  STREAK_REWARDS.forEach(function(r){
+    if((state.streakDays||0) >= r.days && !state.claimedStreakRewards[r.days]){
+      state.claimedStreakRewards[r.days] = true; // claim once, persisted
+    }
+  });
+}
+/* Evaluate every unevaluated day before today, once each.
+   savedDay/savedQuestState: the quest decisions of the most recent
+   active day (from the save, or in-memory at rollover). Days with no
+   saved decisions (app not opened) reset the streak and set the
+   double-XP flag but are NOT XP-penalized — only the last active
+   day's undecided quests are charged, so a long absence can never
+   wipe earned progress. */
+function evaluateStreakDays(savedDay, savedQuestState){
+  ensureStreakFields();
+  var today = todayKey();
+  if(!state.streakLastEval){
+    // First run of v5.7.51: start from today, never penalize the past.
+    state.streakLastEval = dayKeyOffset(today,-1);
+    return;
+  }
+  var day = dayKeyOffset(state.streakLastEval, 1);
+  var guard = 0;
+  while(day < today && guard++ < 366){
+    var list = baseQuestsForDay(weekdayOfKey(day));
+    var isSavedDay = (day === savedDay);
+    var qs = isSavedDay ? (savedQuestState||{}) : {};
+    var allDone = list.length>0 && list.every(function(q){ return qs[q.id]==="done"; });
+    if(allDone){
+      state.streakDays = (state.streakDays||0) + 1;
+      claimStreakRewards();
+    } else {
+      if(isSavedDay){
+        list.forEach(function(q){
+          if(qs[q.id]==="done" || qs[q.id]==="missed") return; // done, or declined (already penalized)
+          var loss = PRAYER_IDS[q.id] ? 10 : 5;
+          state.xp = Math.max(0, state.xp - loss);
+          state.totalXp = Math.max(0, state.totalXp - loss);
+        });
+      }
+      state.streakDays = 0;
+      state.doubleXpNext = true; // first completed quest next gives double XP
+    }
+    state.streakLastEval = day;
+    day = dayKeyOffset(day, 1);
+  }
+}
+function renderStreak(){
+  var el = $("streakBox");
+  if(!el) return;
+  ensureStreakFields();
+  var d = state.streakDays||0;
+  var next = null;
+  STREAK_REWARDS.forEach(function(r){ if(!next && d < r.days) next = r; });
+  var h = '<div class="rw-title">🔥 STREAK: ' + d + ' day' + (d===1?"":"s") + '</div>';
+  h += '<div class="rw-sub">' + (next ? ("Next reward: " + next.days + " days — " + esc(next.name) + " (" + (next.days-d) + " to go)") : "All streak rewards claimed!") + '</div>';
+  STREAK_REWARDS.forEach(function(r){
+    var claimed = !!(state.claimedStreakRewards && state.claimedStreakRewards[r.days]);
+    h += '<div class="rw-sub">' + (claimed ? "✓ " : "🔒 ") + r.days + " days — " + esc(r.name) + (claimed ? " (claimed)" : "") + '</div>';
+  });
+  if(state.doubleXpNext) h += '<div class="rw-sub">⚡ Double XP on your next completed quest!</div>';
+  el.innerHTML = h;
+}
 function loadGame(){
   try{
     var data = pickBestSave(); // v5.7.47: primary / backup / native mirror, most progress wins
@@ -1648,6 +1781,13 @@ function loadGame(){
       state.ownedOrder=data.state.ownedOrder||[]; ensureOwnedOrder(); ensureEquippedWeapon(); // v5.7.1 + v5.7.8: pre-v5.7.8 saves (auto-equip) keep highest-rank owned weapon equipped
       state.v48Healed=!!data.state.v48Healed;
       state.v5747Restored=!!data.state.v5747Restored;
+      // v5.7.51: streak fields persist across days; old saves default 0
+      // and evaluateStreakDays starts from today (no retroactive penalty).
+      state.streakDays=data.state.streakDays||0;
+      state.streakLastEval=data.state.streakLastEval||"";
+      state.claimedStreakRewards=data.state.claimedStreakRewards||{};
+      state.doubleXpNext=!!data.state.doubleXpNext;
+      evaluateStreakDays(data.day, data.state.questState||{});
       restoreStolenLevelV5725(); // v5.7.25: give back the Level 2 the deleted v5.7.0 migration stole (no-op once level is 2)
       restoreLostProgressV5747(); // v5.7.47: one-time Level 8 / 135 XP restore on a fresh save
       resetDailyState();
@@ -1659,7 +1799,7 @@ function loadGame(){
       return;
     }
     var s = data.state;
-    var keys = ["level","xp","totalXp","hp","doneCount","missedCount","dayXp","streak","bestStreak","forged","perfectDay","questState","questDay","v48Healed","catDone","statBonus","unlocked","bonusAP","rewardLevel","claimedRewards","goalToggle","goalDayXp","goalProgress","gold","owned","ownedOrder","equippedWeapon","v5747Restored"];
+    var keys = ["level","xp","totalXp","hp","doneCount","missedCount","dayXp","streak","bestStreak","forged","perfectDay","questState","questDay","v48Healed","catDone","statBonus","unlocked","bonusAP","rewardLevel","claimedRewards","goalToggle","goalDayXp","goalProgress","streakDays","streakLastEval","claimedStreakRewards","doubleXpNext","questXpAwarded","gold","owned","ownedOrder","equippedWeapon","v5747Restored"];
     keys.forEach(function(k){ if(s[k] !== undefined) state[k] = s[k]; });
     ensureOwnedOrder(); ensureEquippedWeapon(); // v5.7.1: rebuild purchase order for pre-v5.7.1 saves; v5.7.8: pre-v5.7.8 saves keep highest-rank owned weapon equipped
     if(data.quests && data.quests.length){
@@ -1682,6 +1822,8 @@ function loadGame(){
       quests.forEach(function(q){ if(q && q.id && q.id.indexOf("forge")===0) merged.push(q); });
       quests = merged;
     }
+    ensureStreakFields();
+    evaluateStreakDays(null, null); // v5.7.51: idempotent; no-op when watermark is yesterday
     healPreV48Save();
     pruneStaleQuestState();
     if(data.forgeCounter) forgeCounter = data.forgeCounter;
@@ -1700,6 +1842,7 @@ function resetDailyState(){
   state.goalToggle={push:false,sit:false,squat:false,run:false}; state.goalDayXp=0; // v5.6.6: goal toggles reset each day (XP already banked stays)
   state.goalProgress={push:0,sit:0,squat:0,run:0}; // v5.7.27: counters reset each day
   state.perfectDay=false;
+  state.questXpAwarded={}; // v5.7.51: per-quest awarded XP (double-XP aware)
   state.catDone={str:0,int:0,faith:0,trade:0,disc:0,skill:0};
 }
 function recomputeDaily(){
@@ -1710,7 +1853,7 @@ function recomputeDaily(){
   Object.keys(state.questState).forEach(function(id){
     var st=state.questState[id], q=byId[id];
     if(!q) return;
-    if(st==="done"){ done++; dayXp+=xpFor(q); if(cat[q.cat]!==undefined) cat[q.cat]++; } // v5.7.28: shadow-boosted XP
+    if(st==="done"){ done++; dayXp+=((state.questXpAwarded&&state.questXpAwarded[id])||xpFor(q)); if(cat[q.cat]!==undefined) cat[q.cat]++; } // v5.7.28: shadow-boosted XP
     else if(st==="missed"){ missed++; }
   });
   state.doneCount=done; state.missedCount=missed; state.dayXp=dayXp+(state.goalDayXp||0); // v5.6.6: goal-toggle XP counts toward Day XP
@@ -1751,6 +1894,7 @@ function healPreV48Save(){
 }
 function ensureFreshDay(){
   if(todayKey()===loadedDay) return;
+  evaluateStreakDays(loadedDay, state.questState||{}); // v5.7.51: judge yesterday before wiping it
   state.hp=hpMax(); state.streak=0; // v5.7.28: full HP = hpMax() (Tank +25)
   resetDailyState();
   var forged = quests.filter(function(q){ return q && q.id && q.id.indexOf("forge")===0; });
@@ -2001,7 +2145,7 @@ function renderSchedule(){
     row.innerHTML =
       '<div class="routine-info-col">' +
         '<div class="routine-time-title"><span class="routine-time-badge">'+fmt12(q.time)+'</span><span>'+esc(q.title)+'</span></div>' +
-        '<div class="routine-desc">'+esc(q.desc)+'</div>' +
+        '<div class="routine-desc">'+esc(questDesc(q))+'</div>' +
         '<div class="routine-rewards"><span class="reward-xp"'+(q.id.indexOf("forge")===0?' style="color:var(--gold);"':'')+'>+'+xpFor(q)+' XP</span><span class="reward-attr">'+esc(q.label)+'</span></div>' +
         note + counters +
       '</div>' +
@@ -2413,7 +2557,7 @@ function shadowXpMult(q){
   return m;
 }
 function shadowGoldMult(){ return shadowUnlocked(50) ? 1.2 : 1; } // Iron: +20% Gold
-function xpFor(q){ return Math.max(1, Math.round((q.xp||0) * shadowXpMult(q))); }
+function xpFor(q){ return Math.max(1, Math.round(streakTierXp(q) * shadowXpMult(q))); } // v5.7.51: streak tier first, then Shadow Army multiplier
 function renderShadowArmy(){
   var el = $("shadowArmyGrid");
   if(!el) return;
@@ -2444,7 +2588,7 @@ function renderSkills(){
 }
 
 function renderAll(){
-  renderSchedule(); renderTitles(); renderProgress(); applyTheme(); renderLiveStrip();
+  renderSchedule(); renderTitles(); renderProgress(); renderStreak(); applyTheme(); renderLiveStrip();
   renderNow(); renderNotif(); renderReward(); renderLevelRewards(); updateMasks();
   renderGold(); renderShop(); renderEquipment(); renderSkills(); renderShadowArmy(); // v5.7.0 + v5.7.27
 }
@@ -2491,19 +2635,23 @@ function showLevelUpBoard(deed){
 }
 window.showLevelUpBoard = showLevelUpBoard;
 function xpLossFor(id){
-  return (id==="workout"||id==="run"||id==="bandworkout") ? 10 : 5; // v5.7.29: the 10-XP quests are the workouts + run (old: sport/saitamaRun/saitamaEx)
+  return PRAYER_IDS[id] ? 10 : 5; // v5.7.51 (boss 2026-12-26): missed quest -5 XP, missed prayer -10 XP
 }
 function applyDone(q){
   state.questState[q.id]="done";
   state.questDay[q.id]=todayKey();
-  state.doneCount++; state.dayXp+=xpFor(q); // v5.7.28: Day XP counts the real (shadow-boosted) XP
+  ensureStreakFields();
+  var awarded = xpFor(q);
+  if(state.doubleXpNext){ awarded = awarded*2; state.doubleXpNext=false; } // v5.7.51: day after a miss, first completed quest = double XP, once
+  state.questXpAwarded[q.id]=awarded;
+  state.doneCount++; state.dayXp+=awarded; // v5.7.51: Day XP counts the real awarded XP
   if(state.catDone[q.cat]!==undefined) state.catDone[q.cat]++;
   if(state.statBonus[q.cat]!==undefined) state.statBonus[q.cat]++;
   if(q.cat==="str"){ state.statBonus.vit=(state.statBonus.vit||0)+1; state.statBonus.agi=(state.statBonus.agi||0)+1; }
   if(q.cat==="trade"||q.cat==="int"){ state.statBonus.per=(state.statBonus.per||0)+1; }
   state.streak++; if(state.streak>state.bestStreak) state.bestStreak=state.streak;
   state.hp = Math.min(hpMax(), state.hp+2);
-  var lv = gainXp(xpFor(q)); // v5.7.28: Shadow Army XP multipliers (Igris/Beru/Bellion)
+  var lv = gainXp(awarded); // v5.7.51: tier + shadow + double-XP aware
   state.gold = (state.gold||0) + goldFor(q); // v5.7.0: Gold mirrors XP (normal 5, gym/run 10) — v5.7.28: Iron +20%
   var list = todayQuests();
   state.perfectDay = list.every(function(x){ return state.questState[x.id]==="done"; });
@@ -2552,7 +2700,7 @@ function decideQuest(id, act){
     var lv = applyDone(q);
     renderAll(); checkAch(); renderAll(); saveGame();
     if(lv){ if(!showLevelUpBoard(q.title)) showLevelUp(); showPendingLevelRewards(); }
-    else showSystemToast("✅ +"+xpFor(q)+" XP · +"+goldFor(q)+" Gold · "+q.title);
+    else showSystemToast("✅ +"+((state.questXpAwarded&&state.questXpAwarded[q.id])||xpFor(q))+" XP · +"+goldFor(q)+" Gold · "+q.title);
   } else {
     playSystemSound("decline");
     var loss = applyMissed(q);

@@ -160,9 +160,11 @@ public class QuestReceiver extends BroadcastReceiver {
     // BASE_QUESTS exactly.
     public static final String[][] QUESTS = {
             {"subhi", "05:00", "Subhi Prayer"},
-            {"workout", "05:30", "Morning Workout - Dips, Pull-Ups & Six Pack"},
+            {"workout", "05:30", "Saitama Daily Routine - Dips, Pull-Ups, Push-Ups, Squats & Six Pack"},
+            {"saitama-sun", "05:30", "Saitama Daily Routine"}, // v5.7.51: Sunday Saitama before the run
             {"run", "06:00", "Outdoor Running - 2.5km"},
             {"bandworkout", "06:00", "Quran"},
+            {"dumbbell", "06:15", "Dumbbell Training"}, // v5.7.51: Mon/Wed/Fri 06:15-07:00
             {"restquran", "05:30", "Quran"},
             {"reststudy", "06:00", "Study"},
             {"activerest", "05:30", "Active Rest & Light Stretching"},
@@ -171,12 +173,12 @@ public class QuestReceiver extends BroadcastReceiver {
             // weekday "Shower, Breakfast & Prep" (breakfast) quest —
             // one 06:45 shower quest only. v5.7.45 had it Sunday-only.
             {"restshower", "06:45", "Rest and Take Shower"},
-            {"school", "07:30", "School"},
+            {"school", "07:20", "School"}, // v5.7.51: school alarm 07:20
             {"zuhr", "12:35", "Zuhri Prayer"},
-            {"deepstudy", "13:35", "Deep Study"},
-            {"notes", "14:35", "Write My Notes"},
+            {"deepstudy", "14:00", "School Study"}, // v5.7.51: 14:00-15:30 Sun-Fri; notes quest deleted (stale copies cancelled below, unknown ids never ring)
             {"asr", "15:35", "Asri Prayer"},
-            {"english", "16:20", "English Language Learning"},
+            {"english", "16:20", "English Study - Vocabulary & Review"},
+            {"englishtalk", "17:00", "English Pronunciation & Speaking"}, // v5.7.51: speaking 17:00-18:00 Sun-Fri
             {"pubg1", "17:00", "PUBG Time - Part 1"},
             {"maghrib", "18:05", "Maghrib Prayer"},
             {"isha", "19:10", "Isha Prayer"},
@@ -496,8 +498,12 @@ public class QuestReceiver extends BroadcastReceiver {
             return dow == Calendar.MONDAY || dow == Calendar.WEDNESDAY
                     || dow == Calendar.FRIDAY;
         }
-        if ("run".equals(id)) {                    // v5.7.48: Sunday 2.5km only; Tue/Thu rest
+        if ("run".equals(id) || "saitama-sun".equals(id)) { // v5.7.48 run Sun only; v5.7.51 Saitama Sun too
             return dow == Calendar.SUNDAY;
+        }
+        if ("dumbbell".equals(id)) {               // v5.7.51: Mon/Wed/Fri only
+            return dow == Calendar.MONDAY || dow == Calendar.WEDNESDAY
+                    || dow == Calendar.FRIDAY;
         }
         if ("bandworkout".equals(id)) {
             return dow == Calendar.MONDAY || dow == Calendar.WEDNESDAY
@@ -718,6 +724,28 @@ public class QuestReceiver extends BroadcastReceiver {
                     am.cancel(oldPi);
                     oldPi.cancel();
                 }
+            }
+        }
+        // v5.7.51: the notes quest is DELETED (merged into School
+        // Study). Cancel its already-armed copies (v5.7.50 index 11,
+        // data URIs solo://quest/notes/primary|backup) so the old
+        // 14:35 "Write My Notes" can never ring. FLAG_NO_CREATE;
+        // notifyQuest also refuses unknown ids as a safety net.
+        {
+            Intent oldNotes = new Intent(context, QuestReceiver.class);
+            oldNotes.setAction(ACTION_QUEST);
+            oldNotes.setData(Uri.parse("solo://quest/notes/primary"));
+            PendingIntent oldNotesPi = PendingIntent.getBroadcast(context, 111, oldNotes,
+                    PendingIntent.FLAG_NO_CREATE | PendingIntent.FLAG_IMMUTABLE);
+            if (oldNotesPi != null) { am.cancel(oldNotesPi); oldNotesPi.cancel(); }
+            int[] staleNotesBackup = {BACKUP_CODE_BASE + 11, BACKUP2_CODE_BASE + 11, TWIN_CODE_BASE + 11};
+            for (int code : staleNotesBackup) {
+                Intent oldB = new Intent(context, QuestReceiver.class);
+                oldB.setAction(ACTION_QUEST_BACKUP);
+                oldB.setData(Uri.parse("solo://quest/notes/backup"));
+                PendingIntent oldBPi = PendingIntent.getBroadcast(context, code, oldB,
+                        PendingIntent.FLAG_NO_CREATE | PendingIntent.FLAG_IMMUTABLE);
+                if (oldBPi != null) { am.cancel(oldBPi); oldBPi.cancel(); }
             }
         }
         // v5.7.16: NOW cancel stale codes only (100 + QUESTS.length ..

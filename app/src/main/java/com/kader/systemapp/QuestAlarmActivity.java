@@ -235,7 +235,7 @@ public class QuestAlarmActivity extends Activity {
         if ("zuhr".equals(questId)) return 6;
         if ("english".equals(questId)) return 7;
         if ("asr".equals(questId)) return 8;
-        if ("notes".equals(questId)) return 10;
+        // v5.7.51: notes quest deleted; new quests (saitama-sun/dumbbell/englishtalk) use the title-only board (-1)
         if ("maghrib".equals(questId)) return 12;
         if ("deepstudy".equals(questId)) return 13;
         if ("isha".equals(questId)) return 14;
