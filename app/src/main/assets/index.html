@@ -1336,7 +1336,7 @@ function showSystemToast(msg) {
    saitama = goal quest (opens the 4-goal board; counters in §2/§3):
    Morning Workout (push/sit/squat) + Outdoor Running (km). */
 var BASE_QUESTS = [
-  {id:"subhi", time:"05:00", end:"05:30", title:"Subhi Prayer", desc:"First prayer of the day, on time", xp:5, cat:"faith", label:"Faith"},
+  {id:"subhi", time:"05:00", end:"05:30", title:"Subhi Prayer", desc:"First prayer of the day, on time", xp:10, cat:"faith", label:"Faith"},
   {id:"workout", time:"05:30", end:"06:00", title:"Saitama Daily Routine - Dips, Pull-Ups, Push-Ups, Squats & Six Pack", desc:"Mon · Wed · Fri · Saitama routine + six pack", xp:10, cat:"str", label:"Strength", days:"Mon,Wed,Fri"}, // v5.7.48 (boss 2026-12-19, confirmed): morning training is now Dips + Pull-Ups + Six Pack Mon/Wed/Fri 05:30 (was Saitama Sun/Tue/Thu). Same quest id, so alarms/decisions carry over safely; saitama flag removed so it no longer opens the push/sit/squat goal board.
   {id:"saitama-sun", time:"05:30", end:"06:00", title:"Saitama Daily Routine", desc:"Sunday · Saitama routine before the run", xp:10, cat:"str", label:"Strength", days:"Sun"}, // v5.7.51 (boss 2026-12-26): Saitama also on running day, before the 06:00 run
   {id:"run", time:"06:00", end:"06:45", title:"Outdoor Running - 2.5km", desc:"Sunday · 2.5km run", xp:10, cat:"str", label:"Strength", saitama:true, days:"Sun"}, // v5.7.48 (boss 2026-12-19): Sunday only, 2.5km (was Sun/Tue/Thu 10km). Tue/Thu = rest, no morning training quest.
@@ -1347,14 +1347,14 @@ var BASE_QUESTS = [
   {id:"activerest", time:"05:30", end:"06:30", title:"Active Rest & Light Stretching", desc:"Saturday only · light stretching", xp:5, cat:"str", label:"Strength", saturdayOnly:true},
   {id:"restshower", time:"06:45", end:"07:30", title:"Rest and Take Shower", desc:"Sun–Fri · rest + shower", xp:5, cat:"disc", label:"Discipline", days:"Sun,Mon,Tue,Wed,Thu,Fri"}, // v5.7.46 (boss 2026-12-13): Rest and Take Shower EVERY day Sun-Fri at 06:45 — replaces the weekday "Shower, Breakfast & Prep" (breakfast) quest, deleted so there is never a second 06:45 shower quest; Saturday keep-list still excludes it (prayers + Active Rest only). v5.7.45 had it Sunday-only.
   {id:"school", time:"07:20", end:"12:30", title:"School", desc:"Grade 9 · Focus on lessons · no Sat/Sun", xp:5, cat:"int", label:"Mind", weekdaysOnly:true},
-  {id:"zuhr", time:"12:35", end:"13:00", title:"Zuhri Prayer", desc:"Prayer on time", xp:5, cat:"faith", label:"Faith"},
-  {id:"deepstudy", time:"14:00", end:"15:30", title:"School Study", desc:"School study", xp:5, cat:"int", label:"Mind", days:"Sun,Mon,Tue,Wed,Thu,Fri"}, // v5.7.51 (boss 2026-12-26): one School Study 14:00-15:30 Sun-Fri replaces Deep Study + Write My Notes (notes quest deleted); subjects shown dynamically (questDesc)
-  {id:"asr", time:"15:35", end:"16:00", title:"Asri Prayer", desc:"Prayer on time", xp:5, cat:"faith", label:"Faith"},
+  {id:"zuhr", time:"12:35", end:"13:00", title:"Zuhri Prayer", desc:"Prayer on time", xp:10, cat:"faith", label:"Faith"},
+  {id:"deepstudy", time:"14:00", end:"15:30", title:"School Study", desc:"School study", xp:10, cat:"int", label:"Mind", days:"Sun,Mon,Tue,Wed,Thu,Fri"}, // v5.7.51 (boss 2026-12-26): one School Study 14:00-15:30 Sun-Fri replaces Deep Study + Write My Notes (notes quest deleted); subjects shown dynamically (questDesc)
+  {id:"asr", time:"15:35", end:"16:00", title:"Asri Prayer", desc:"Prayer on time", xp:10, cat:"faith", label:"Faith"},
   {id:"english", time:"16:20", end:"17:00", title:"English Study - Vocabulary & Review", desc:"Vocabulary and review", xp:10, cat:"int", label:"Mind", days:"Sun,Mon,Tue,Wed,Thu,Fri"}, // v5.7.51 (boss 2026-12-26): English study 16:20-17:00
   {id:"englishtalk", time:"17:00", end:"18:00", title:"English Pronunciation & Speaking", desc:"Pronunciation and speaking practice", xp:10, cat:"int", label:"Mind", days:"Sun,Mon,Tue,Wed,Thu,Fri"}, // v5.7.51 (boss 2026-12-26): English speaking 17:00-18:00; PUBG quest kept as-is
   {id:"pubg1", time:"17:00", end:"18:00", title:"PUBG Time - Part 1", desc:"PUBG — strict stop at 6:00 PM", xp:5, cat:"disc", label:"Discipline"},
-  {id:"maghrib", time:"18:05", end:"18:25", title:"Maghrib Prayer", desc:"Prayer on time", xp:5, cat:"faith", label:"Faith"},
-  {id:"isha", time:"19:10", end:"19:30", title:"Isha Prayer", desc:"Prayer on time", xp:5, cat:"faith", label:"Faith"},
+  {id:"maghrib", time:"18:05", end:"18:25", title:"Maghrib Prayer", desc:"Prayer on time", xp:10, cat:"faith", label:"Faith"},
+  {id:"isha", time:"19:10", end:"19:30", title:"Isha Prayer", desc:"Prayer on time", xp:10, cat:"faith", label:"Faith"},
   {id:"sleep", time:"21:30", end:"23:59", title:"Sleep", desc:"Phone away at 9:30 PM · Hard bedtime limit: 10:00 PM", xp:5, cat:"disc", label:"Discipline"}
 ];
 

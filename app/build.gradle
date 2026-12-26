@@ -133,8 +133,8 @@ android {
         applicationId 'com.kader.systemapp'
         minSdk 24
         targetSdk 34
-        versionCode 103
-        versionName '5.7.52'
+        versionCode 104
+        versionName '5.7.53'
     }
 
     signingConfigs {
