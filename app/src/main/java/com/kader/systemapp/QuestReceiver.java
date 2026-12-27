@@ -179,7 +179,6 @@ public class QuestReceiver extends BroadcastReceiver {
             {"asr", "15:35", "Asri Prayer"},
             {"english", "16:20", "English Study - Vocabulary & Review"},
             {"englishtalk", "17:00", "English Pronunciation & Speaking"}, // v5.7.51: speaking 17:00-18:00 Sun-Fri
-            {"pubg1", "17:00", "PUBG Time - Part 1"},
             {"maghrib", "18:05", "Maghrib Prayer"},
             {"isha", "19:10", "Isha Prayer"},
             {"sleep", "21:30", "Sleep"}
@@ -188,8 +187,9 @@ public class QuestReceiver extends BroadcastReceiver {
     // v5.7.33 (boss 2026-11-21): the PUBG STOP alarms are DELETED
     // completely — the Part 1 stop alarm (code 200, 18:00) and the Part 2
     // stop alarm (code 201, deleted in v5.7.32) are both gone, so the
-    // 6:00 PM stop board never rings again. The PUBG Part 1 QUEST
-    // itself (17:00, pubg1) is UNCHANGED — only the stop alarm is gone.
+    // 6:00 PM stop board never rings again. v5.7.54 (boss
+    // 2026-12-27): the PUBG Part 1 QUEST itself is also DELETED —
+    // its already-armed copies are cancelled in scheduleAll below.
     // Any already-armed 200/201 is cancelled in scheduleAll below
     // (stale-cancel, FLAG_NO_CREATE), so it dies on first launch after
     // install. The stop-board display path (habitIndexForQuest returns
@@ -743,6 +743,29 @@ public class QuestReceiver extends BroadcastReceiver {
                 Intent oldB = new Intent(context, QuestReceiver.class);
                 oldB.setAction(ACTION_QUEST_BACKUP);
                 oldB.setData(Uri.parse("solo://quest/notes/backup"));
+                PendingIntent oldBPi = PendingIntent.getBroadcast(context, code, oldB,
+                        PendingIntent.FLAG_NO_CREATE | PendingIntent.FLAG_IMMUTABLE);
+                if (oldBPi != null) { am.cancel(oldBPi); oldBPi.cancel(); }
+            }
+        }
+        // v5.7.54: the pubg1 quest is DELETED (boss 2026-12-27).
+        // Cancel its already-armed copies (v5.7.53 index 16, data
+        // URIs solo://quest/pubg1/primary|backup) so the old 17:00
+        // "PUBG Time - Part 1" can never ring next to English
+        // Pronunciation & Speaking. FLAG_NO_CREATE; notifyQuest also
+        // refuses unknown ids as a safety net.
+        {
+            Intent oldPubg = new Intent(context, QuestReceiver.class);
+            oldPubg.setAction(ACTION_QUEST);
+            oldPubg.setData(Uri.parse("solo://quest/pubg1/primary"));
+            PendingIntent oldPubgPi = PendingIntent.getBroadcast(context, 116, oldPubg,
+                    PendingIntent.FLAG_NO_CREATE | PendingIntent.FLAG_IMMUTABLE);
+            if (oldPubgPi != null) { am.cancel(oldPubgPi); oldPubgPi.cancel(); }
+            int[] stalePubgBackup = {BACKUP_CODE_BASE + 16, BACKUP2_CODE_BASE + 16, TWIN_CODE_BASE + 16};
+            for (int code : stalePubgBackup) {
+                Intent oldB = new Intent(context, QuestReceiver.class);
+                oldB.setAction(ACTION_QUEST_BACKUP);
+                oldB.setData(Uri.parse("solo://quest/pubg1/backup"));
                 PendingIntent oldBPi = PendingIntent.getBroadcast(context, code, oldB,
                         PendingIntent.FLAG_NO_CREATE | PendingIntent.FLAG_IMMUTABLE);
                 if (oldBPi != null) { am.cancel(oldBPi); oldBPi.cancel(); }
