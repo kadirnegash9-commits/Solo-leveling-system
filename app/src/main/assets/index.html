@@ -2136,12 +2136,15 @@ function renderSchedule(){
     if(st==="done") note = '<div class="routine-state good">Done · +'+xpFor(q)+' XP</div>';
     if(st==="missed") note = '<div class="penalty-badge">⚠ PENALTY QUEST</div><div class="routine-state bad">Missed · <span class="pen">Penalty</span> −10 HP · −'+xpLossFor(q.id)+' XP</div>';
     /* v5.7.29: workout counters — track reps/km through the day (boss,
-       2026-11-14). Buttons disabled once the quest is decided.
-       Re-pointed from saitamaEx/saitamaRun to workout/run. */
+       2026-11-14). Re-pointed from saitamaEx/saitamaRun to workout/run.
+       v5.7.56 (boss 2026-12-31): Saitama counters stay editable in ANY
+       state, including after Done — he marks Done then records the real
+       reps. bumpGoal only edits goalProgress (clamped 0-100, saved), so
+       editing after Done never touches XP/streak/quest state. */
     var counters = "";
     if(q.id==="workout" || q.id==="run"){
       var gp = state.goalProgress||{push:0,sit:0,squat:0,run:0};
-      var dis = (st==="done"||st==="missed") ? " disabled" : "";
+      var dis = (q.id==="run" && (st==="done"||st==="missed")) ? " disabled" : "";
       if(q.id==="workout"){
         counters = '<div class="counter-panel">' +
           counterRowHtml("push","Push-ups",gp.push||0,100,dis,false) +
