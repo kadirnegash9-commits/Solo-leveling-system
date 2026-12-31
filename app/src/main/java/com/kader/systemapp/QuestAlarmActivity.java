@@ -226,7 +226,6 @@ public class QuestAlarmActivity extends Activity {
         if (questId == null) return -1;
         if ("subhi".equals(questId)) return 0;
         if ("workout".equals(questId)) return 1;
-        if ("bandworkout".equals(questId)) return 2;
         if ("activerest".equals(questId)) return 2;
         if ("run".equals(questId)) return 3;
         // v5.7.46: breakfast deleted (restshower Sun-Fri replaces it);

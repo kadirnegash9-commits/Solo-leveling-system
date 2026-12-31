@@ -163,10 +163,7 @@ public class QuestReceiver extends BroadcastReceiver {
             {"workout", "05:30", "Saitama Daily Routine - Dips, Pull-Ups, Push-Ups, Squats & Six Pack"},
             {"saitama-sun", "05:30", "Saitama Daily Routine"}, // v5.7.51: Sunday Saitama before the run
             {"run", "06:00", "Outdoor Running - 2.5km"},
-            {"bandworkout", "06:00", "Quran"},
             {"dumbbell", "06:15", "Dumbbell Training"}, // v5.7.51: Mon/Wed/Fri 06:15-07:00
-            {"restquran", "05:30", "Quran"},
-            {"reststudy", "06:00", "Study"},
             {"activerest", "05:30", "Active Rest & Light Stretching"},
             // v5.7.46 (boss 2026-12-13): Rest and Take Shower at
             // 06:45 EVERY day Sun-Fri (never Saturday), replacing the
@@ -494,9 +491,8 @@ public class QuestReceiver extends BroadcastReceiver {
             return isSaturdayAllowed(id);
         }
         if ("activerest".equals(id)) return false; // Saturday only
-        if ("workout".equals(id)) {                // v5.7.48 (boss 2026-12-19): Dips+Pull-Ups+Six Pack Mon/Wed/Fri only
-            return dow == Calendar.MONDAY || dow == Calendar.WEDNESDAY
-                    || dow == Calendar.FRIDAY;
+        if ("workout".equals(id)) {                // v5.7.55 (boss 2026-12-31): Saitama every day Mon-Sat (Sun = saitama-sun)
+            return dow != Calendar.SUNDAY;
         }
         if ("run".equals(id) || "saitama-sun".equals(id)) { // v5.7.48 run Sun only; v5.7.51 Saitama Sun too
             return dow == Calendar.SUNDAY;
@@ -504,13 +500,6 @@ public class QuestReceiver extends BroadcastReceiver {
         if ("dumbbell".equals(id)) {               // v5.7.51: Mon/Wed/Fri only
             return dow == Calendar.MONDAY || dow == Calendar.WEDNESDAY
                     || dow == Calendar.FRIDAY;
-        }
-        if ("bandworkout".equals(id)) {
-            return dow == Calendar.MONDAY || dow == Calendar.WEDNESDAY
-                    || dow == Calendar.FRIDAY;
-        }
-        if ("restquran".equals(id) || "reststudy".equals(id)) {
-            return dow == Calendar.TUESDAY || dow == Calendar.THURSDAY;
         }
         if ("restshower".equals(id)) {
             // v5.7.46: Sun-Fri (Saturday filtered by keep-list above)
@@ -769,6 +758,33 @@ public class QuestReceiver extends BroadcastReceiver {
                 PendingIntent oldBPi = PendingIntent.getBroadcast(context, code, oldB,
                         PendingIntent.FLAG_NO_CREATE | PendingIntent.FLAG_IMMUTABLE);
                 if (oldBPi != null) { am.cancel(oldBPi); oldBPi.cancel(); }
+            }
+        }
+        // v5.7.55 (boss 2026-12-31): morning Quran/Study quests
+        // DELETED (bandworkout/restquran/reststudy), replaced by
+        // Saitama every day. Cancel their already-armed copies
+        // (v5.7.54 indices 4/6/7, data URIs
+        // solo://quest/<id>/primary|backup) so they can never ring.
+        // FLAG_NO_CREATE; notifyQuest also refuses unknown ids.
+        {
+            String[][] removed = {{"bandworkout", "4"}, {"restquran", "6"}, {"reststudy", "7"}};
+            for (String[] r : removed) {
+                int idx = Integer.parseInt(r[1]);
+                Intent oldQ = new Intent(context, QuestReceiver.class);
+                oldQ.setAction(ACTION_QUEST);
+                oldQ.setData(Uri.parse("solo://quest/" + r[0] + "/primary"));
+                PendingIntent oldQPi = PendingIntent.getBroadcast(context, 100 + idx, oldQ,
+                        PendingIntent.FLAG_NO_CREATE | PendingIntent.FLAG_IMMUTABLE);
+                if (oldQPi != null) { am.cancel(oldQPi); oldQPi.cancel(); }
+                int[] staleBackup = {BACKUP_CODE_BASE + idx, BACKUP2_CODE_BASE + idx, TWIN_CODE_BASE + idx};
+                for (int code : staleBackup) {
+                    Intent oldB = new Intent(context, QuestReceiver.class);
+                    oldB.setAction(ACTION_QUEST_BACKUP);
+                    oldB.setData(Uri.parse("solo://quest/" + r[0] + "/backup"));
+                    PendingIntent oldBPi = PendingIntent.getBroadcast(context, code, oldB,
+                            PendingIntent.FLAG_NO_CREATE | PendingIntent.FLAG_IMMUTABLE);
+                    if (oldBPi != null) { am.cancel(oldBPi); oldBPi.cancel(); }
+                }
             }
         }
         // v5.7.16: NOW cancel stale codes only (100 + QUESTS.length ..
