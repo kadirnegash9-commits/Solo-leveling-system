@@ -44,8 +44,8 @@ import java.util.Locale;
  * watchdog re-arms any missing alarm, every delivery re-arms the
  * chain FIRST (even a skipped one), and MainActivity re-arms on
  * every foreground (onResume), not just onCreate.
- * Saturday rule (boss, v5.7.29 2026-11-19): on Saturday only the 5
- * prayers (subhi/zuhr/asr/maghrib/isha) + Active Rest reminders fire —
+ * Saturday rule (boss correction 2027-01-02, v5.7.57): on Saturday
+ * only the 5 prayers (subhi/zuhr/asr/maghrib/isha) fire, no sport —
  * all other quests are excused that day, their alarms move to Sunday.
  * Day rules (boss, v5.7.29; v5.7.38 correction 2026-11-27 — boss confirmed
  * "Awu tikikkil siraawu"): Morning Workout Sun/Tue/Thu ONLY (Saitama);
@@ -464,13 +464,12 @@ public class QuestReceiver extends BroadcastReceiver {
         am.setAlarmClock(new AlarmManager.AlarmClockInfo(when, showApp), pi);
     }
 
-    // Saturday: prayers ONLY + Active Rest (boss, v5.7.29 2026-11-19 —
-    // "Saturday = prayers + Active Rest only"). All other quests are
-    // excused on Saturday — no alarm that day.
+    // Saturday: prayers ONLY (boss correction 2027-01-02, v5.7.57 —
+    // Saturday no sport at all: no Saitama, no Active Rest). All
+    // other quests are excused on Saturday — no alarm that day.
     private static boolean isSaturdayAllowed(String id) {
         return "subhi".equals(id) || "zuhr".equals(id) || "asr".equals(id)
-                || "maghrib".equals(id) || "isha".equals(id)
-                || "activerest".equals(id);
+                || "maghrib".equals(id) || "isha".equals(id);
     }
 
     // v5.7.29 day rules (boss's routine — 16 quests since v5.7.32):
@@ -490,8 +489,8 @@ public class QuestReceiver extends BroadcastReceiver {
         if (dow == Calendar.SATURDAY) {
             return isSaturdayAllowed(id);
         }
-        if ("activerest".equals(id)) return false; // Saturday only
-        if ("workout".equals(id)) {                // v5.7.55 (boss 2026-12-31): Saitama every day Mon-Sat (Sun = saitama-sun)
+        if ("activerest".equals(id)) return false; // v5.7.57: removed — never rings (Sat = prayers only)
+        if ("workout".equals(id)) {                // v5.7.57 (boss 2027-01-02): Saitama Mon-Fri only (Sun = saitama-sun, Sat = prayers only, handled above)
             return dow != Calendar.SUNDAY;
         }
         if ("run".equals(id) || "saitama-sun".equals(id)) { // v5.7.48 run Sun only; v5.7.51 Saitama Sun too
@@ -542,6 +541,10 @@ public class QuestReceiver extends BroadcastReceiver {
         // can never fire again.
         for (int i = 0; i < QUESTS.length; i++) {
             String[] q = QUESTS[i];
+            // v5.7.57: activerest removed (Saturday = prayers only).
+            // Entry kept so quest indices/alarm codes do not shift;
+            // never armed — stale copies cancelled below.
+            if ("activerest".equals(q[0])) continue;
             int hour = Integer.parseInt(q[1].substring(0, 2));
             int minute = Integer.parseInt(q[1].substring(3, 5));
             Calendar cal = Calendar.getInstance();
@@ -785,6 +788,28 @@ public class QuestReceiver extends BroadcastReceiver {
                             PendingIntent.FLAG_NO_CREATE | PendingIntent.FLAG_IMMUTABLE);
                     if (oldBPi != null) { am.cancel(oldBPi); oldBPi.cancel(); }
                 }
+            }
+        }
+        // v5.7.57 (boss 2027-01-02): Active Rest DELETED — Saturday
+        // is prayers only, no sport. Cancel its already-armed copies
+        // (index 5, data URIs solo://quest/activerest/primary|backup)
+        // so it can never ring again. FLAG_NO_CREATE; the ring-path
+        // day guard (isAllowedOn) also refuses it on every day.
+        {
+            Intent oldAr = new Intent(context, QuestReceiver.class);
+            oldAr.setAction(ACTION_QUEST);
+            oldAr.setData(Uri.parse("solo://quest/activerest/primary"));
+            PendingIntent oldArPi = PendingIntent.getBroadcast(context, 105, oldAr,
+                    PendingIntent.FLAG_NO_CREATE | PendingIntent.FLAG_IMMUTABLE);
+            if (oldArPi != null) { am.cancel(oldArPi); oldArPi.cancel(); }
+            int[] staleArBackup = {BACKUP_CODE_BASE + 5, BACKUP2_CODE_BASE + 5, TWIN_CODE_BASE + 5};
+            for (int code : staleArBackup) {
+                Intent oldB = new Intent(context, QuestReceiver.class);
+                oldB.setAction(ACTION_QUEST_BACKUP);
+                oldB.setData(Uri.parse("solo://quest/activerest/backup"));
+                PendingIntent oldBPi = PendingIntent.getBroadcast(context, code, oldB,
+                        PendingIntent.FLAG_NO_CREATE | PendingIntent.FLAG_IMMUTABLE);
+                if (oldBPi != null) { am.cancel(oldBPi); oldBPi.cancel(); }
             }
         }
         // v5.7.16: NOW cancel stale codes only (100 + QUESTS.length ..
@@ -1702,6 +1727,7 @@ public class QuestReceiver extends BroadcastReceiver {
     public static String nextAlarmLabel() {
         long best = Long.MAX_VALUE;
         for (String[] q : QUESTS) {
+            if ("activerest".equals(q[0])) continue; // v5.7.57: removed, never armed
             int hour = Integer.parseInt(q[1].substring(0, 2));
             int minute = Integer.parseInt(q[1].substring(3, 5));
             Calendar cal = Calendar.getInstance();

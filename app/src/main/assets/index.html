@@ -1332,16 +1332,16 @@ function showSystemToast(msg) {
    stored save holding far more progress.
    Days: no flag = every day; weekdaysOnly = Mon-Fri; days:"Sun,Tue,Thu"
    = those days only; saturdayOnly = Saturday only. Saturday shows only
-   the 5 prayers + Active Rest (todayQuests keep-list below).
+   the 5 prayers (todayQuests keep-list below; v5.7.57 boss 2027-01-02).
    saitama = goal quest (opens the 4-goal board; counters in §2/§3):
    Morning Workout (push/sit/squat) + Outdoor Running (km). */
 var BASE_QUESTS = [
   {id:"subhi", time:"05:00", end:"05:30", title:"Subhi Prayer", desc:"First prayer of the day, on time", xp:10, cat:"faith", label:"Faith"},
-  {id:"workout", time:"05:30", end:"06:00", title:"Saitama Daily Routine - Dips, Pull-Ups, Push-Ups, Squats & Six Pack", desc:"Every day · Saitama routine + six pack", xp:10, cat:"str", label:"Strength", days:"Mon,Tue,Wed,Thu,Fri,Sat"}, // v5.7.48 (boss 2026-12-19, confirmed): morning training is now Dips + Pull-Ups + Six Pack Mon/Wed/Fri 05:30 (was Saitama Sun/Tue/Thu). Same quest id, so alarms/decisions carry over safely; saitama flag removed so it no longer opens the push/sit/squat goal board.
+  {id:"workout", time:"05:30", end:"06:00", title:"Saitama Daily Routine - Dips, Pull-Ups, Push-Ups, Squats & Six Pack", desc:"Mon–Fri · Saitama routine + six pack", xp:10, cat:"str", label:"Strength", days:"Mon,Tue,Wed,Thu,Fri"}, // v5.7.48 (boss 2026-12-19, confirmed): morning training is now Dips + Pull-Ups + Six Pack Mon/Wed/Fri 05:30 (was Saitama Sun/Tue/Thu). Same quest id, so alarms/decisions carry over safely; saitama flag removed so it no longer opens the push/sit/squat goal board.
   {id:"saitama-sun", time:"05:30", end:"06:00", title:"Saitama Daily Routine", desc:"Sunday · Saitama routine before the run", xp:10, cat:"str", label:"Strength", days:"Sun"}, // v5.7.51 (boss 2026-12-26): Saitama also on running day, before the 06:00 run
   {id:"run", time:"06:00", end:"06:45", title:"Outdoor Running - 2.5km", desc:"Sunday · 2.5km run", xp:10, cat:"str", label:"Strength", saitama:true, days:"Sun"}, // v5.7.48 (boss 2026-12-19): Sunday only, 2.5km (was Sun/Tue/Thu 10km). Tue/Thu = rest, no morning training quest.
   {id:"dumbbell", time:"06:15", end:"07:00", title:"Dumbbell Training", desc:"Mon · Wed · Fri · dumbbell training", xp:10, cat:"str", label:"Strength", days:"Mon,Wed,Fri"}, // v5.7.51 (boss 2026-12-26): dumbbell 06:15-07:00 on workout days
-  {id:"activerest", time:"05:30", end:"06:30", title:"Active Rest & Light Stretching", desc:"Saturday only · light stretching", xp:5, cat:"str", label:"Strength", saturdayOnly:true},
+  {id:"activerest", time:"05:30", end:"06:30", title:"Active Rest & Light Stretching", desc:"Saturday only · light stretching", xp:5, cat:"str", label:"Strength", saturdayOnly:true}, // v5.7.57 (boss 2027-01-02 correction): Saturday = prayers ONLY, no sport — definition kept for save safety, excluded from Saturday keep-lists below so it never shows
   {id:"restshower", time:"06:45", end:"07:30", title:"Rest and Take Shower", desc:"Sun–Fri · rest + shower", xp:5, cat:"disc", label:"Discipline", days:"Sun,Mon,Tue,Wed,Thu,Fri"}, // v5.7.46 (boss 2026-12-13): Rest and Take Shower EVERY day Sun-Fri at 06:45 — replaces the weekday "Shower, Breakfast & Prep" (breakfast) quest, deleted so there is never a second 06:45 shower quest; Saturday keep-list still excludes it (prayers + Active Rest only). v5.7.45 had it Sunday-only.
   {id:"school", time:"07:20", end:"12:30", title:"School", desc:"Grade 9 · Focus on lessons · no Sat/Sun", xp:5, cat:"int", label:"Mind", weekdaysOnly:true},
   {id:"zuhr", time:"12:35", end:"13:00", title:"Zuhri Prayer", desc:"Prayer on time", xp:10, cat:"faith", label:"Faith"},
@@ -1693,7 +1693,7 @@ function weekdayOfKey(key){
 }
 function baseQuestsForDay(day){
   if(day==="Sat"){
-    var keep = {subhi:1, workout:1, zuhr:1, asr:1, maghrib:1, isha:1, activerest:1}; // v5.7.55: Saitama every day incl. Saturday
+    var keep = {subhi:1, zuhr:1, asr:1, maghrib:1, isha:1}; // v5.7.57 (boss 2027-01-02): Saturday prayers ONLY — no Saitama, no Active Rest
     return BASE_QUESTS.filter(function(q){ return !!keep[q.id]; });
   }
   var weekend = (day==="Sun");
@@ -1961,10 +1961,10 @@ function esc(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").rep
 function todayQuests(){
   var day = eatNow().day;
   var weekend = (day==="Sat"||day==="Sun");
-  /* v5.7.29: Saturday = 5 prayers + Active Rest only (boss 2026-11-19);
+  /* v5.7.57: Saturday = 5 prayers ONLY, no sport (boss 2027-01-02 correction);
      all other quests hidden — same keep-list mechanism as before. */
   if(day==="Sat"){
-    var keep = {subhi:1, workout:1, zuhr:1, asr:1, maghrib:1, isha:1, activerest:1}; // v5.7.55: Saitama every day incl. Saturday
+    var keep = {subhi:1, zuhr:1, asr:1, maghrib:1, isha:1}; // v5.7.57 (boss 2027-01-02): Saturday prayers ONLY — no Saitama, no Active Rest
     return quests.filter(function(q){ return !!keep[q.id] || q.id.indexOf("forge")===0; });
   }
   /* v5.7.29: day rules live on each quest — weekdaysOnly (Mon-Fri),
